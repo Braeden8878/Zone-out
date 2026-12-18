@@ -19,7 +19,6 @@ const { createSandbox, GAME_DIR } = require('./sandbox');
 
 const PORT = Number(process.env.PORT) || Number(process.argv[2]) || 8080;
 const HOST = process.env.HOST || '0.0.0.0';
-const TICK = 1 / 30;
 const MAX_PLAYERS = 8;
 const PROTOCOL = 2;
 
@@ -53,6 +52,8 @@ function checkDevPassword(ip, password) {
 
 // The game's own tables, for checking what lobbies ask for.
 const GAME = createSandbox();
+// Server updates per second, shared with the browsers through netcode.js.
+const TICK = 1 / GAME.NET.tickRate;
 const MODES = ['solo', 'duos', 'squads'];
 
 // ---- Static files ----

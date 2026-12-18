@@ -12,10 +12,11 @@
 
 const NET = {
   protocol: 2,
-  tickRate: 30,
+  // Server updates per second. 20 keeps a whole match inside a free hosting plan's small CPU share.
+  tickRate: 20,
   // How far behind the newest update other players are drawn, so there are always two updates to
-  // blend between.
-  interpDelay: 0.1,
+  // blend between (plus a little slack for a late one).
+  interpDelay: 0.12,
   // Effects and positional sounds further than this from a player's view are not sent to them.
   eventRange: 2200,
   soundRange: 4200,
@@ -74,8 +75,10 @@ const NET_ROTA = {
     hot: ['x', 'y', 'aim', 'health', 'shield', 'alive', 'recoil', 'squash', 'altitude', 'dropState',
       'diving', 'charge', 'charging', 'spin', 'spinAngle', 'swingTime', 'reloadTimer', 'aimingThrow', 'lastHurt', 'kills'],
   },
-  items: { every: 6, hot: ['x', 'y'] },
-  chests: { every: 6, hot: ['opened'] },
+  items: { every: 15, hot: ['x', 'y'] },
+  chests: { every: 15, hot: ['opened'] },
+  // Broken walls and opened doors only change through these fields.
+  mapChanges: { every: 30, hot: ['hp', 'dead', 'hit', 'open'] },
 };
 
 // World fields (not collections) checked only every so many updates. Anything else: every update.
@@ -250,7 +253,9 @@ class NetEncoder {
       }
       const spawnOnly = NET_SPAWN_ONLY[name];
       const rota = NET_ROTA[name];
-      const seen = new Map();
+      // Same objects as last time: update the record in place instead of building a new one.
+      const sameOrder = !full && order === state.order;
+      const seen = sameOrder ? state.objects : new Map();
       for (let i = 0; i < list.length; i++) {
         const id = ids[i];
         const last = state.objects.get(id);
@@ -269,7 +274,7 @@ class NetEncoder {
             }
           }
           if (changed) (part.u || (part.u = {}))[id] = changed;
-          seen.set(id, last);
+          if (!sameOrder) seen.set(id, last);
           continue;
         }
         const fields = this.fields(name, list[i]);
