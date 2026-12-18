@@ -63,6 +63,24 @@ New-NetFirewallRule -DisplayName "Zone Out" -Direction Inbound -Protocol TCP -Lo
 
 **On a Mac**, press **Allow** when macOS asks whether Node may accept incoming connections.
 
+### Hosting from your own PC, with a link friends anywhere can open (Windows)
+
+The quickest way to host for friends who aren't on your Wi-Fi, with no accounts and no router settings. Your PC runs the match, and a free Cloudflare "quick tunnel" gives it a temporary public `https://` link.
+
+1. In the `zone-out` folder, double-click **Host Zone Out.bat**.
+2. The first time, it installs Cloudflare's small tunnel program (`cloudflared`) and asks for an online dev controls password (press Enter for none). The password is saved encrypted for your Windows account.
+3. A link like `https://some-random-words.trycloudflare.com` appears in the window, already copied to your clipboard. The game also opens in your browser.
+4. Send the link to your friends. Everyone opens it, presses **Multiplayer**, and joins your lobby code as usual. Friends on your Wi-Fi can use the faster local address it also shows.
+5. Keep the window open while you play. Press **Enter** in it to stop hosting.
+
+Good to know:
+
+- **The link changes every time** you start it, so send the new one each time.
+- **Your PC must stay on and awake** while people play. Ping is best for you and for friends who live nearby.
+- It runs at 30 updates a second, since your PC has CPU to spare.
+- If you close the window with the X instead of pressing Enter, the server keeps running hidden until the next time you start it (it cleans up then), or until you restart the PC.
+- To change the dev password, delete `%LOCALAPPDATA%\ZoneOut\dev-password.txt` and start it again. Logs are in the same folder.
+
 ### Running the server on a Raspberry Pi
 
 A Raspberry Pi 4 or 5 running Raspberry Pi OS can host matches for the whole house.
@@ -790,6 +808,8 @@ The scripts load in order from `index.html` and share globals. There are no modu
 | `dev.js` | The dev cheats and the password hashing, shared by single player and the server |
 | `devPanel.js` | The hidden dev controls dot, password box and panel (browser only) |
 | `online.js` | Online play in the browser: the Multiplayer menu and lobby, the connection, prediction, interpolation, events and the dev panel |
+| `Host Zone Out.bat` | Double-click to host from your Windows PC with a public link (runs `server/host-windows.ps1`) |
+| `deploy/oracle-setup.sh` | Sets up or updates the server on an Oracle Cloud Ubuntu machine |
 | `server/` | The multiplayer server: `server.js` (web server, lobbies, matches), `ws.js` (WebSockets), `sandbox.js` and `world.js` (run the game's own code headless), `devhash.js` (makes a new single player dev password hash) |
 
 A few details:
