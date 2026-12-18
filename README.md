@@ -189,6 +189,90 @@ docker run -p 8080:8080 -e ZONE_OUT_DEV_PASSWORD=pick-a-password zone-out
 
 It prints an address like `https://some-random-words.trycloudflare.com`. Send that to your friends. The address changes every time you start the tunnel, and it only works while both programs are running.
 
+### Hosting on Oracle Cloud's free server (faster, always on)
+
+Oracle Cloud's "Always Free" plan gives you a much stronger server than Render's free plan: up to 4 CPU cores that never go to sleep. It can run matches at 30 updates a second with room to spare, and you can put it on the US East Coast for low ping. It takes about 30 minutes to set up the first time. After that, one script does all the work, including a free `https://` link.
+
+**Part 1: make an Oracle Cloud account**
+
+1. Go to [oracle.com/cloud/free](https://www.oracle.com/cloud/free/) and press **Start for free**.
+2. Fill in your details. Oracle asks for a credit or debit card to check you're a real person. The Always Free resources used here aren't charged.
+3. **Home Region:** pick the one closest to you and your friends, for example **US East (Ashburn)**. You can't change this later, and free servers can only run in your home region.
+4. Finish signing up and sign in to the Oracle Cloud console.
+
+**Part 2: create the server**
+
+1. In the console, open the menu (top left) and go to **Compute > Instances**, then press **Create instance**.
+2. **Name:** `zone-out`.
+3. **Image and shape:** press **Edit**.
+   - **Image:** press **Change image**, pick **Canonical Ubuntu** (the newest version) and confirm.
+   - **Shape:** press **Change shape**, pick **Ampere**, then **VM.Standard.A1.Flex**. Set **2 OCPUs** and **12 GB** of memory. Anything up to 4 OCPUs and 24 GB is free.
+4. **Networking:** keep the defaults (a new virtual cloud network with a public subnet, and **Assign a public IPv4 address** turned on).
+5. **Add SSH keys:** choose **Generate a key pair for me** and press **Save private key**. Keep that `.key` file safe: it's how you get into the server.
+6. Press **Create**. After a minute or two the instance says **Running**. Copy its **Public IP address**, for example `129.146.1.2`.
+
+If Oracle says it's **out of capacity** for that shape, try a different **Availability domain** on the same page, try 1 OCPU and 6 GB, or try again later. Free Ampere servers are popular, and spots open up all the time.
+
+**Part 3: open the web ports**
+
+Oracle blocks everything except SSH until you allow it.
+
+1. On your instance's page, click the **Subnet** link (under Primary VNIC / Networking).
+2. Open the **Security** tab (or **Security Lists**) and click the **Default Security List**.
+3. Press **Add Ingress Rules** and fill in:
+   - **Source CIDR:** `0.0.0.0/0`
+   - **IP Protocol:** TCP
+   - **Destination Port Range:** `80,443`
+4. Press **Add Ingress Rules**.
+
+**Part 4: connect and run the setup script**
+
+1. On your computer, open PowerShell and connect to the server. Use the path of your `.key` file and your server's IP:
+
+   ```
+   ssh -i "$HOME\Downloads\ssh-key-2026-12-18.key" ubuntu@129.146.1.2
+   ```
+
+   Type `yes` when it asks whether to trust the server. If it says the key file's permissions are **too open**, run this once and try again (with your file's path):
+
+   ```
+   icacls "$HOME\Downloads\ssh-key-2026-12-18.key" /inheritance:r /grant:r "$($env:USERNAME):R"
+   ```
+
+2. You're now typing commands on the server. Download and run the setup script:
+
+   ```
+   curl -fsSL https://raw.githubusercontent.com/Braeden8878/Zone-out/main/deploy/oracle-setup.sh -o setup.sh
+   bash setup.sh
+   ```
+
+3. It installs everything, which takes a few minutes. Partway through, it asks for the online **dev password** (nothing shows while you type; press Enter for none).
+4. At the end it prints your link, something like `https://129-146-1-2.sslip.io`. Send it to your friends. The first visit can take up to a minute while the HTTPS certificate is set up.
+
+To leave the server, type `exit`. The game keeps running, and it starts again by itself if the server restarts.
+
+**Updating later**
+
+1. Push your changes to GitHub (GitHub Desktop: **Commit to main**, then **Push origin**).
+2. Connect to the server again (step 1 above) and run:
+
+   ```
+   bash setup.sh
+   ```
+
+   It downloads the newest version and restarts the game. Anyone playing should refresh the page, and a match that's running is ended.
+
+**Handy commands on the server**
+
+- `journalctl -u zone-out -f`: watch the game server's log (Ctrl+C stops watching).
+- `sudo systemctl restart zone-out`: restart the game server.
+- `sudo nano /etc/zone-out.env`: change the dev password (`ZONE_OUT_DEV_PASSWORD=...`) or the updates per second (`ZONE_OUT_TICK_RATE`). Save with Ctrl+O, Enter, Ctrl+X, then restart the game server.
+
+**Good to know**
+
+- Oracle can reclaim Always Free servers that sit almost completely idle for a week. If that worries you, upgrade the account to **Pay As You Go** under Billing. The Always Free resources stay free; you're only charged for anything beyond them.
+- Your Render link keeps working alongside it, so you can use either.
+
 ### Playing from `index.html` against a server
 
 The **Multiplayer** screen connects to whichever server the page came from. If you opened `index.html` as a file, or want to use another server, open **Server address** on the Multiplayer screen and type the server's address, for example `192.168.1.47:8080` or `https://zone-out-ab12.onrender.com`. Everyone must run the same version of the game as the server. The simplest way to make sure of that is for everyone to open the server's own address.

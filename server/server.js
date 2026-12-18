@@ -52,8 +52,10 @@ function checkDevPassword(ip, password) {
 
 // The game's own tables, for checking what lobbies ask for.
 const GAME = createSandbox();
-// Server updates per second, shared with the browsers through netcode.js.
-const TICK = 1 / GAME.NET.tickRate;
+// Server updates per second: netcode.js's tickRate (20, light enough for a free hosting plan), or
+// ZONE_OUT_TICK_RATE on a server with CPU to spare (30 is a little smoother).
+const TICK_RATE = Math.min(60, Math.max(10, Number(process.env.ZONE_OUT_TICK_RATE) || GAME.NET.tickRate));
+const TICK = 1 / TICK_RATE;
 const MODES = ['solo', 'duos', 'squads'];
 
 // ---- Static files ----
@@ -555,5 +557,6 @@ server.listen(PORT, HOST, () => {
   console.log(`  On this computer:      http://localhost:${PORT}`);
   for (const a of addresses) console.log(`  On the same Wi-Fi:     http://${a}:${PORT}`);
   console.log(`  Dev controls:          ${DEV_DIGEST ? 'on (password set in ZONE_OUT_DEV_PASSWORD)' : 'off (set ZONE_OUT_DEV_PASSWORD to turn them on)'}`);
+  console.log(`  Updates per second:    ${TICK_RATE}`);
   console.log('Press Ctrl+C to stop.');
 });
