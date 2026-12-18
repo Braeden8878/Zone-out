@@ -68,15 +68,17 @@ const NET_SPAWN_ONLY = {
 
 // Big collections are checked in a rota: each update looks at every object's `hot` fields (plain
 // numbers and flags that change all the time) but only every `every`-th object in full. New and
-// removed objects always go out at once.
+// removed objects always go out at once. `everyBot` is used instead of `every` for bots. With
+// `moving`, the hot fields are only checked while the object moves (and once more as it stops).
 const NET_ROTA = {
   characters: {
-    every: 3,
+    every: 2,
+    everyBot: 6,
     hot: ['x', 'y', 'aim', 'health', 'shield', 'alive', 'recoil', 'squash', 'altitude', 'dropState',
       'diving', 'charge', 'charging', 'spin', 'spinAngle', 'swingTime', 'reloadTimer', 'aimingThrow', 'lastHurt', 'kills'],
   },
-  items: { every: 15, hot: ['x', 'y'] },
-  chests: { every: 15, hot: ['opened'] },
+  items: { every: 40, hot: ['x', 'y'], moving: true },
+  chests: { every: 30, hot: ['opened'] },
   // Broken walls and opened doors only change through these fields.
   mapChanges: { every: 30, hot: ['hp', 'dead', 'hit', 'open'] },
 };
@@ -137,7 +139,10 @@ function netRound(v) {
 class NetEncoder {
   constructor(world) {
     this.world = world;
-    this.ids = new WeakMap();
+    // Each object's id (and its reference, see buildRefs) is kept on the object itself under a
+    // hidden key: much cheaper than a lookup table for the ~700 objects checked every update.
+    this.idKey = Symbol('netId');
+    this.refKey = Symbol('netRef');
     this.nextId = 1;
     // Per collection: the last order sent, and per object id the last value sent for each field.
     this.sent = new Map();
@@ -147,10 +152,11 @@ class NetEncoder {
   }
 
   id(obj) {
-    let id = this.ids.get(obj);
+    let id = obj[this.idKey];
     if (!id) {
       id = this.nextId++;
-      this.ids.set(obj, id);
+      // Not enumerable, so copies made with {...obj} or Object.assign don't share the id.
+      Object.defineProperty(obj, this.idKey, { value: id, writable: true });
     }
     return id;
   }
@@ -169,7 +175,14 @@ class NetEncoder {
     this.refs.clear();
     for (const name of NET_REF_COLLECTIONS) {
       if (!collections.includes(name)) continue;
-      for (const obj of this.world[name]) this.refs.set(obj, [name, this.id(obj)]);
+      for (const obj of this.world[name]) {
+        let ref = obj[this.refKey];
+        if (!ref || ref[0] !== name) {
+          ref = [name, this.id(obj)];
+          Object.defineProperty(obj, this.refKey, { value: ref, writable: true });
+        }
+        this.refs.set(obj, ref);
+      }
     }
     if (this.world.boss) this.refs.set(this.world.boss, ['boss', 0]);
   }
@@ -230,14 +243,19 @@ class NetEncoder {
       const list = this.world[name];
       let state = this.sent.get(name);
       if (!state) {
-        state = { order: '', ids: [], objects: new Map() };
+        state = { ids: [], objects: new Map(), moving: new Set() };
         this.sent.set(name, state);
       }
-      const ids = list.map(o => this.id(o));
-      const order = ids.join(',');
+      const ids = new Array(list.length);
+      let same = ids.length === state.ids.length;
+      for (let i = 0; i < list.length; i++) {
+        const id = this.id(list[i]);
+        ids[i] = id;
+        if (same && state.ids[i] !== id) same = false;
+      }
       const part = {};
       if (full) part.o = ids;
-      else if (order !== state.order) {
+      else if (!same) {
         // Usually some objects went and new ones were added at the end: just say which.
         const now = new Set(ids);
         const before = new Set(state.ids);
@@ -254,16 +272,29 @@ class NetEncoder {
       const spawnOnly = NET_SPAWN_ONLY[name];
       const rota = NET_ROTA[name];
       // Same objects as last time: update the record in place instead of building a new one.
-      const sameOrder = !full && order === state.order;
+      const sameOrder = !full && same;
       const seen = sameOrder ? state.objects : new Map();
       for (let i = 0; i < list.length; i++) {
         const id = ids[i];
         const last = state.objects.get(id);
         // Not this object's turn: just its hot fields.
-        if (!full && last && rota && (id + this.tick) % rota.every !== 0) {
+        const obj = list[i];
+        const every = rota && (rota.everyBot && obj.humanId === undefined ? rota.everyBot : rota.every);
+        if (!full && last && rota && (id + this.tick) % every !== 0) {
+          if (rota.moving) {
+            const moving = !!(obj.vx || obj.vy);
+            const was = state.moving.has(id);
+            if (!moving && !was) {
+              if (!sameOrder) seen.set(id, last);
+              continue;
+            }
+            if (moving) state.moving.add(id);
+            else state.moving.delete(id);
+          }
           let changed = null;
-          const obj = list[i];
-          for (const key of rota.hot) {
+          const hot = rota.hot;
+          for (let h = 0; h < hot.length; h++) {
+            const key = hot[h];
             let v = obj[key];
             if (typeof v === 'number') v = netRound(v);
             else if (v === undefined) v = null;
@@ -299,7 +330,6 @@ class NetEncoder {
         seen.set(id, strings);
       }
       if (!full) {
-        state.order = order;
         state.ids = ids;
         state.objects = seen;
       }
