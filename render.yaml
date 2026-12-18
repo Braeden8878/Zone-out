@@ -1,0 +1,15 @@
+# Render Blueprint: one free web service that serves the game and its WebSocket server.
+# Render reads this file when you choose New > Blueprint and pick this repository.
+services:
+  - type: web
+    name: zone-out
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      # The online dev controls password. Render asks you for it when you first deploy.
+      # Leave it empty to turn dev controls off online.
+      - key: ZONE_OUT_DEV_PASSWORD
+        sync: false

@@ -1,0 +1,8 @@
+.git
+.github
+node_modules
+.claude
+*.log
+Dockerfile
+.dockerignore
+test-screenshots

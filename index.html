@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Zone Out</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@600;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <div id="overlay">
+    <div class="spectate-bar" id="spectate-bar" hidden>
+      <button class="btn btn-secondary btn-small" data-action="spectate-results">Results</button>
+      <button class="btn btn-play btn-small" data-action="spectate-again">Play Again</button>
+    </div>
+    <section class="screen" data-screen="menu">
+      <div class="menu-layout">
+        <div class="card menu-card">
+          <h1 class="logo"><span class="logo-zone">ZONE</span><span class="logo-out">OUT</span></h1>
+          <p class="tagline" id="tagline">31 enter. 1 walks out.</p>
+          <div class="profile-bar" id="profile-bar"></div>
+          <button class="btn btn-play" data-action="play">Play</button>
+          <button class="btn btn-secondary btn-multiplayer" data-action="mp-open">Multiplayer</button>
+          <div class="nav-grid">
+            <button class="btn btn-secondary btn-nav" data-action="locker">Locker</button>
+            <button class="btn btn-secondary btn-nav" data-action="shop">Shop</button>
+            <button class="btn btn-secondary btn-nav" data-action="challenges">Challenges<span class="nav-dot" id="nav-challenges"></span></button>
+            <button class="btn btn-secondary btn-nav" data-action="pass">Rewards</button>
+            <button class="btn btn-secondary btn-nav" data-action="stats">Stats</button>
+          </div>
+          <div class="map-note">
+            <span class="field-label">Maps</span>
+            <p id="menu-map-note"></p>
+          </div>
+          <div class="field">
+            <span class="field-label">Mode</span>
+            <div class="segmented">
+              <button class="seg" data-action="mode" data-value="solo">Solo</button>
+              <button class="seg" data-action="mode" data-value="duos">Duos</button>
+              <button class="seg" data-action="mode" data-value="squads">Squads</button>
+            </div>
+            <p class="field-note" id="mode-desc"></p>
+          </div>
+          <div class="field">
+            <span class="field-label">Boss Mode</span>
+            <div class="segmented">
+              <button class="seg" data-action="boss" data-value="off">Off</button>
+              <button class="seg" data-action="boss" data-value="on">On</button>
+            </div>
+            <p class="field-note" id="boss-desc"></p>
+          </div>
+          <div class="field">
+            <span class="field-label">Bot difficulty</span>
+            <div class="segmented">
+              <button class="seg" data-action="difficulty" data-value="easy">Easy</button>
+              <button class="seg" data-action="difficulty" data-value="normal">Normal</button>
+              <button class="seg" data-action="difficulty" data-value="hard">Hard</button>
+              <button class="seg" data-action="difficulty" data-value="insane">Insane</button>
+            </div>
+            <p class="field-note" id="difficulty-desc"></p>
+          </div>
+          <div class="menu-row">
+            <button class="btn btn-secondary" data-action="howto">How to Play</button>
+            <button class="btn btn-secondary" data-action="settings">Settings</button>
+          </div>
+        </div>
+        <div class="card stats-card">
+          <h2>Your Best</h2>
+          <div id="best-stats"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="screen" data-screen="lobby">
+      <div class="card lobby-card">
+        <h2>Lobby</h2>
+        <div class="lobby-layout">
+          <div class="preview-panel">
+            <canvas id="skin-preview" width="240" height="240"></canvas>
+            <div id="skin-name" class="skin-name">Sunny</div>
+            <p class="lobby-info" id="lobby-info"></p>
+          </div>
+          <div class="skins-panel">
+            <h3>Skins</h3>
+            <p class="lobby-hint">Win matches and get kills to unlock more colours. Hats, backpacks, gliders, melee skins and emotes are in the Locker.</p>
+            <div class="skin-grid" id="skin-grid"></div>
+            <div class="menu-row">
+              <button class="btn btn-secondary btn-small" data-action="locker">Open Locker</button>
+              <button class="btn btn-secondary btn-small" data-action="try-emote">Emote (B)</button>
+            </div>
+          </div>
+        </div>
+        <div class="menu-row lobby-buttons">
+          <button class="btn btn-secondary" data-action="back">Back</button>
+          <button class="btn btn-play" data-action="drop-in">Drop In</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="screen" data-screen="multiplayer">
+      <div class="card mp-card">
+        <h2>Multiplayer</h2>
+        <p class="mp-status" id="mp-status">Not connected</p>
+        <div id="mp-home">
+          <label class="field">
+            <span class="field-label">Your name</span>
+            <input id="mp-name" class="mp-input" maxlength="16" autocomplete="off" spellcheck="false">
+          </label>
+          <div class="mp-actions">
+            <button class="btn btn-play" data-action="mp-create">Create Lobby</button>
+            <div class="mp-join">
+              <input id="mp-code" class="mp-input mp-code-input" maxlength="4" placeholder="CODE" autocomplete="off" spellcheck="false">
+              <button class="btn btn-secondary" data-action="mp-join">Join</button>
+            </div>
+          </div>
+          <details class="mp-server">
+            <summary>Server address</summary>
+            <input id="mp-server" class="mp-input" placeholder="192.168.1.20:8080" autocomplete="off" spellcheck="false">
+            <p class="field-note">Leave this empty when you opened the game from the server's own address (the link the server prints when it starts). Otherwise type the server's address here. The README explains how to run a server.</p>
+          </details>
+          <p class="field-note">Your skin, hat, backpack, glider, melee skin and emote from the Locker come with you.</p>
+        </div>
+        <div id="mp-lobby" hidden>
+          <div class="mp-code-box">
+            <span class="field-label">Join code</span>
+            <span class="mp-code" id="mp-lobby-code">----</span>
+            <span class="field-note">Friends press Multiplayer, type this code and press Join.</span>
+          </div>
+          <div class="mp-columns">
+            <div class="mp-players">
+              <h3>Players <span id="mp-count"></span></h3>
+              <ul class="mp-player-list" id="mp-player-list"></ul>
+              <div class="field" id="mp-team-field" hidden>
+                <span class="field-label">Your team</span>
+                <div class="segmented" id="mp-teams"></div>
+              </div>
+            </div>
+            <div class="mp-settings" id="mp-settings">
+              <div class="field">
+                <span class="field-label">Mode</span>
+                <div class="segmented">
+                  <button class="seg" data-action="mp-set" data-key="mode" data-value="solo">Solo</button>
+                  <button class="seg" data-action="mp-set" data-key="mode" data-value="duos">Duos</button>
+                  <button class="seg" data-action="mp-set" data-key="mode" data-value="squads">Squads</button>
+                </div>
+              </div>
+              <div class="field">
+                <span class="field-label">Boss Mode</span>
+                <div class="segmented">
+                  <button class="seg" data-action="mp-set" data-key="boss" data-value="off">Off</button>
+                  <button class="seg" data-action="mp-set" data-key="boss" data-value="on">On</button>
+                </div>
+              </div>
+              <div class="field">
+                <span class="field-label">Bot difficulty</span>
+                <div class="segmented">
+                  <button class="seg" data-action="mp-set" data-key="difficulty" data-value="easy">Easy</button>
+                  <button class="seg" data-action="mp-set" data-key="difficulty" data-value="normal">Normal</button>
+                  <button class="seg" data-action="mp-set" data-key="difficulty" data-value="hard">Hard</button>
+                  <button class="seg" data-action="mp-set" data-key="difficulty" data-value="insane">Insane</button>
+                </div>
+              </div>
+              <label class="field">
+                <span class="field-label">Map</span>
+                <select id="mp-map" class="mp-input"></select>
+              </label>
+              <p class="field-note" id="mp-settings-note"></p>
+            </div>
+          </div>
+          <div class="menu-row">
+            <button class="btn btn-secondary" data-action="mp-leave">Leave Lobby</button>
+            <button class="btn btn-secondary" data-action="mp-ready" id="mp-ready">Ready</button>
+            <button class="btn btn-play" data-action="mp-start" id="mp-start">Start Match</button>
+          </div>
+        </div>
+        <button class="btn btn-secondary back" data-action="mp-back">Back</button>
+      </div>
+    </section>
+
+    <section class="screen loading-screen" data-screen="loading">
+      <div class="card loading-card">
+        <span class="theme-chip" id="loading-theme">Forest</span>
+        <h1 id="loading-name">Timber Trails</h1>
+        <p id="loading-blurb" class="loading-blurb"></p>
+        <p id="loading-layout" class="loading-layout"></p>
+        <div class="loading-dots"><span></span><span></span><span></span></div>
+        <p class="loading-tip" id="loading-tip"></p>
+      </div>
+    </section>
+
+    <section class="screen" data-screen="howto">
+      <div class="card wide-card howto">
+        <h2>How to Play</h2>
+        <div class="howto-grid">
+          <div>
+            <h3>Goal</h3>
+            <p>You and 30 bots fly across a random map. Press Space to jump out, glide down with WASD (hold Shift to dive and land sooner) and land wherever you like. Everyone lands with just a melee weapon, so grab a gun fast, open chests and be the last one alive.</p>
+            <h3>Solo, Duos and Squads</h3>
+            <p>Pick a mode on the main menu. In Duos you team up with one bot against 15 other pairs; in Squads with three bots against 7 other squads. Your teammates jump with you, stay near you, loot close by, fight alongside you and call out enemies with pings. Teammates show with a green ring, on the minimap and in the panel under it with their health and shields. In a team, dropping to 0 health knocks you down instead: you can only crawl, and you bleed out in 25 seconds unless a teammate holds E next to you for 4 seconds to revive you. You can revive them the same way. A team is out when nobody on it is left standing. Press Q or the middle mouse button to ping a spot, an item or an enemy (melee moves to V).</p>
+            <h3>Multiplayer</h3>
+            <p>Play with friends online. Someone runs the Zone Out server (see the README), and everyone opens its address. The host presses Multiplayer and Create Lobby, then shares the 4-letter code. Friends press Multiplayer, type the code and Join. The host picks the mode, difficulty, map and Boss Mode. In Duos and Squads, everyone picks a team. Once everyone is Ready, the host starts the match, and empty spots fill with bots.</p>
+            <h3>Boss Mode</h3>
+            <p>Turn on Boss Mode on the main menu and a giant boss themed to the map wakes up 1:30 into the match: Frostbite the Snowman, the Lava Golem, Toy Robot Mk. IX and more. It roams the circle and attacks anyone near it with slams, rock barrages, charges and the map's special (a blizzard, eruptions or a sweeping laser). Red marks on the ground show where an attack will land. It speeds up at two thirds and one third health. It's marked on your map, your screen edges glow red when it's close, and a big health bar shows while you're near it. Bots fight it too, and whoever lands the final hit gets a guaranteed Mythic.</p>
+            <h3>The storm</h3>
+            <p>A match lasts about 5 to 6 minutes. The safe zone shrinks in six phases: the first one only trims the edges, so you get a couple of quiet minutes to loot, then the circle squeezes everyone together in the middle of the match and the last one or two minutes are a tense final fight. The dashed white circle on the map shows where it is heading and the panel under the minimap shows the countdown. The storm speeds up as players are knocked out, but never so much that a match ends before about 5 minutes. It hurts more every phase and ignores shields. The last circle leaves a small safe spot for the final fight.</p>
+            <h3>High loot locations</h3>
+            <p>Every map has 2 or 3 walled compounds, like a bank vault, a fort or a toy factory, marked in gold with an icon on the minimap and full map and painted over the ground while you fly. They always hold several Rare and Epic chests and better floor loot, sometimes even a Legendary. More bots land there too, especially Rushers.</p>
+            <h3>Supply drops</h3>
+            <p>Every minute or so a crate parachutes in under red smoke, and an extra one lands right after each of the first three storm shrinks. They always hold Epic or Legendary gear, so expect company.</p>
+            <h3>Every match is different</h3>
+            <p>Most matches roll a modifier, announced as you drop and shown next to your kill counter: Night, Sniper Showdown, Double Loot, Low Gravity, Fast Storm or Supply Drop Frenzy. Every minute and a half or so something happens: a hot zone with an Epic chest marked on your map, a bounty on the bot with the most kills (take them out for coins) or a storm surge. You also get two small quests each match, shown on the left, worth coins.</p>
+            <h3>Kill streaks</h3>
+            <p>3 kills: a radar ping shows every enemy nearby for 6 seconds. 5 kills: a longer ping plus 50 shield. 8 kills: an even longer ping and a full shield.</p>
+            <h3>Merging</h3>
+            <p>Open your inventory and find two of the same weapon at the same rarity. Press Merge and they combine into one weapon of the next rarity, so two Rare SMGs become an Epic SMG. Two Legendary revolvers, SMGs, shotguns, rifles, burst rifles, snipers or bows can even become a Mythic, but only while the match has room for one more Mythic.</p>
+          </div>
+          <div>
+            <h3>Controls</h3>
+            <dl class="keys">
+              <dt>WASD</dt><dd>Move</dd>
+              <dt>Mouse</dt><dd>Aim and shoot</dd>
+              <dt>R</dt><dd>Reload</dd>
+              <dt>E</dt><dd>Pick up, open chests, open or close doors</dd>
+              <dt>1 - 5</dt><dd>Switch gun (or mouse wheel)</dd>
+              <dt>Q</dt><dd>Melee weapon (in Duos and Squads: ping)</dd>
+              <dt>V</dt><dd>Melee weapon in Duos and Squads</dd>
+              <dt>Middle mouse</dt><dd>Ping a spot, item or enemy for your team</dd>
+              <dt>Hold E</dt><dd>Revive a knocked-down teammate</dd>
+              <dt>G</dt><dd>Hold to aim a grenade, release to throw</dd>
+              <dt>F</dt><dd>Use the best heal</dd>
+              <dt>X</dt><dd>Drop held gun</dd>
+              <dt>Tab / I</dt><dd>Inventory</dd>
+              <dt>Space</dt><dd>Jump out of the flight</dd>
+              <dt>Shift</dt><dd>Hold while gliding to dive: fall about 2.5x faster with less steering. The glider opens by itself near the ground</dd>
+              <dt>M</dt><dd>Full map</dd>
+              <dt>B</dt><dd>Emote</dd>
+              <dt>Esc</dt><dd>Pause</dd>
+            </dl>
+          </div>
+          <div>
+            <h3>Rarity</h3>
+            <p>Higher rarity means more damage, faster reloads and bigger magazines.</p>
+            <div class="rarities" id="howto-rarities"></div>
+            <h3>Bots</h3>
+            <div id="howto-bots"></div>
+            <h3>Difficulty</h3>
+            <div id="howto-difficulty"></div>
+            <h3>Tips</h3>
+            <p>Bushes, roofs and smoke hide you. Closed doors stop bullets and block sight until someone opens them or shoots them down. Shapes moving behind windows give away who is inside, and arrows at the edge of the screen point to footsteps (white), doors (tan), gunshots (orange) and explosions (red) you can hear but not see. Crates, walls, trees and fences break, and red barrels explode. Ammo is picked up just by walking over it. After you are eliminated, Left/Right or a click switches who you spectate.</p>
+          </div>
+        </div>
+        <h3>Maps</h3>
+        <p class="weapon-guide-note">Every match picks a random theme (never the one you just played) and builds a fresh layout.</p>
+        <div class="map-guide" id="howto-maps"></div>
+        <h3>Progression</h3>
+        <p class="weapon-guide-note">Earn XP for your placement, eliminations, damage, time survived and chests opened. Every level gives coins and unlocks the next tier of the reward track. Spend coins in the Shop, equip cosmetics in the Locker, and finish daily and weekly challenges for bonus XP and coins. Everything is saved in this browser.</p>
+        <h3>Weapons</h3>
+        <p class="weapon-guide-note">Every gun comes in all five rarities except where noted. Specials only appear on their own map.</p>
+        <div class="weapon-guide" id="howto-weapons"></div>
+        <h3>Mythic weapons</h3>
+        <p class="weapon-guide-note">Mythics are game changers, but there are only 1 or 2 in a whole match. They come from the Ultimate Supply Drop (a beam of light warns everyone before it lands) or, rarely, from merging two Legendaries. Each carries its own charges that can never be refilled, glows and sparkles in your hands, shakes the screen when it fires and finishes people with its own effect. When anyone gets one, the kill feed announces it and the holder is marked on everyone's map for a few seconds, so hunt them or stay well away.</p>
+        <div class="weapon-guide" id="howto-mythics"></div>
+        <button class="btn btn-secondary back" data-action="back">Back</button>
+      </div>
+    </section>
+
+    <section class="screen" data-screen="settings">
+      <div class="card small-card">
+        <h2>Settings</h2>
+        <span class="field-label">Audio</span>
+        <label class="setting">
+          <span>Master</span>
+          <input type="range" id="volume" data-setting="volume" data-bus="master" min="0" max="100" step="5">
+          <span class="setting-value">70%</span>
+        </label>
+        <label class="setting">
+          <span>Effects</span>
+          <input type="range" id="vol-sfx" data-setting="sfxVolume" data-bus="sfx" min="0" max="100" step="5">
+          <span class="setting-value">100%</span>
+        </label>
+        <label class="setting">
+          <span>Music</span>
+          <input type="range" id="vol-music" data-setting="musicVolume" data-bus="music" min="0" max="100" step="5">
+          <span class="setting-value">60%</span>
+        </label>
+        <label class="setting">
+          <span>UI</span>
+          <input type="range" id="vol-ui" data-setting="uiVolume" data-bus="ui" min="0" max="100" step="5">
+          <span class="setting-value">80%</span>
+        </label>
+        <span class="field-label">Graphics</span>
+        <div class="setting">
+          <span>Quality</span>
+          <div class="segmented quality-toggle">
+            <button class="seg" data-action="quality" data-value="low">Low</button>
+            <button class="seg" data-action="quality" data-value="high">High</button>
+          </div>
+        </div>
+        <p class="setting-note">Low turns off lighting, glows, footprints and extra smoke for older computers.</p>
+        <label class="setting checkbox">
+          <span>Show FPS</span>
+          <input type="checkbox" id="show-fps">
+          <span class="toggle"></span>
+        </label>
+        <button class="btn btn-danger btn-small reset-button" data-action="reset-progress">Reset Progress</button>
+        <button class="btn btn-secondary back" data-action="back">Back</button>
+      </div>
+    </section>
+
+    <section class="screen" data-screen="pause">
+      <div class="card small-card pause-card">
+        <h2>Paused</h2>
+        <button class="btn btn-play" data-action="resume">Resume</button>
+        <button class="btn btn-secondary" data-action="howto">How to Play</button>
+        <button class="btn btn-secondary" data-action="settings">Settings</button>
+        <button class="btn btn-danger" data-action="quit">Quit to Menu</button>
+      </div>
+    </section>
+
+    <section class="screen inventory-screen" data-screen="inventory">
+      <div class="card inventory-card">
+        <div class="inventory-header">
+          <h2>Inventory</h2>
+          <p>Two matching weapons of the same rarity can be merged into the next rarity.</p>
+          <button class="btn btn-tiny" data-action="close-inventory">Close (Tab)</button>
+        </div>
+        <div class="inventory-layout">
+          <div class="weapon-list" id="inv-weapons"></div>
+          <div class="supplies">
+            <h3>Melee and throwable</h3>
+            <div id="inv-gear"></div>
+            <h3>Heals</h3>
+            <div id="inv-heals"></div>
+            <h3>Ammo</h3>
+            <div id="inv-ammo"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="screen loot-screen" data-screen="loot">
+      <div class="card loot-card">
+        <div class="loot-header">
+          <h2 id="loot-title">Loot</h2>
+          <div class="loot-buttons">
+            <button class="btn btn-tiny btn-best" data-action="loot-best">Take Best</button>
+            <button class="btn btn-tiny" data-action="loot-supplies">Take All Ammo and Heals</button>
+            <button class="btn btn-tiny btn-secondary" data-action="close-loot">Close (E)</button>
+          </div>
+        </div>
+        <div class="loot-layout">
+          <div class="loot-items" id="loot-items"></div>
+          <div class="loot-slots">
+            <h3>Your slots</h3>
+            <p>Drag a weapon onto a slot to swap. What you swap out goes in the box.</p>
+            <div id="loot-slots"></div>
+          </div>
+        </div>
+        <p class="loot-hint">Click an item to take it. Hover an item and press 1 - 5 to put it in that slot. E or Esc to close.</p>
+      </div>
+    </section>
+
+    <section class="screen" data-screen="locker">
+      <div class="card wide-card locker-card">
+        <div class="screen-header">
+          <h2>Locker</h2>
+          <span class="coin-count" id="locker-coins"></span>
+        </div>
+        <div class="locker-layout">
+          <div class="preview-panel">
+            <canvas id="locker-preview" width="260" height="260"></canvas>
+            <div class="skin-name" id="locker-name"></div>
+            <button class="btn btn-secondary btn-small" data-action="try-emote">Try Emote (B)</button>
+          </div>
+          <div>
+            <div class="tabs" id="locker-tabs"></div>
+            <div class="cosmetic-grid" id="locker-grid"></div>
+          </div>
+        </div>
+        <button class="btn btn-secondary back" data-action="back">Back</button>
+      </div>
+    </section>
+
+    <section class="screen" data-screen="shop">
+      <div class="card wide-card shop-card">
+        <div class="screen-header">
+          <h2>Item Shop</h2>
+          <span class="coin-count" id="shop-coins"></span>
+        </div>
+        <p class="shop-msg" id="shop-msg"></p>
+        <div class="shop-section-title"><h3>Daily Picks</h3><span class="refresh" id="shop-refresh"></span></div>
+        <div class="cosmetic-grid" id="shop-daily"></div>
+        <div class="shop-section-title"><h3>Always Available</h3></div>
+        <div class="cosmetic-grid" id="shop-always"></div>
+        <button class="btn btn-secondary back" data-action="back">Back</button>
+      </div>
+    </section>
+
+    <section class="screen" data-screen="challenges">
+      <div class="card wide-card challenges-card">
+        <h2>Challenges</h2>
+        <div class="shop-section-title"><h3>Daily</h3><span class="refresh" id="ch-daily-refresh"></span></div>
+        <div class="challenge-list" id="ch-daily"></div>
+        <div class="shop-section-title"><h3>Weekly</h3><span class="refresh" id="ch-weekly-refresh"></span></div>
+        <div class="challenge-list" id="ch-weekly"></div>
+        <button class="btn btn-secondary back" data-action="back">Back</button>
+      </div>
+    </section>
+
+    <section class="screen" data-screen="pass">
+      <div class="card wide-card pass-card">
+        <div class="screen-header">
+          <h2>Reward Track</h2>
+          <span class="coin-count" id="pass-coins"></span>
+        </div>
+        <p class="pass-info" id="pass-info"></p>
+        <div class="xp-level-row">
+          <span class="level-badge" id="pass-level">1</span>
+          <div class="xp-track"><span class="xp-fill" id="pass-fill"></span></div>
+          <span class="xp-text" id="pass-xp"></span>
+        </div>
+        <div class="pass-row" id="pass-row"></div>
+        <button class="btn btn-secondary back" data-action="back">Back</button>
+      </div>
+    </section>
+
+    <section class="screen" data-screen="stats">
+      <div class="card stats-page">
+        <h2>Your Stats</h2>
+        <div class="stats-grid" id="stats-grid"></div>
+        <button class="btn btn-secondary back" data-action="back">Back</button>
+      </div>
+    </section>
+
+    <section class="screen" data-screen="end">
+      <div class="card end-card">
+        <h1 id="end-title">Zoned Out</h1>
+        <p id="end-sub"></p>
+        <p id="end-unlocks" class="end-unlocks" hidden></p>
+        <div class="placement"><span id="end-place">#1</span><span id="end-total">of 40</span></div>
+        <div class="end-stats" id="end-stats"></div>
+        <div class="end-xp" id="end-xp">
+          <div class="xp-rows" id="xp-rows"></div>
+          <div class="xp-level-row">
+            <span class="level-badge" id="xp-level">1</span>
+            <div class="xp-track"><span class="xp-fill" id="xp-fill"></span></div>
+            <span class="xp-text" id="xp-text"></span>
+          </div>
+          <p class="xp-coins" id="xp-coins"></p>
+          <div class="xp-challenges" id="xp-challenges"></div>
+        </div>
+        <div class="menu-row">
+          <button class="btn btn-play" data-action="again">Play Again</button>
+          <button class="btn btn-secondary" data-action="main-menu">Main Menu</button>
+        </div>
+      </div>
+    </section>
+    <div class="modal" id="confirm-modal" hidden>
+      <div class="card small-card modal-card">
+        <h2>Reset Progress?</h2>
+        <p>This deletes your level, XP, coins, cosmetics, challenge progress, reward track and all stats. Your volume, graphics and difficulty settings stay. This can't be undone.</p>
+        <div class="menu-row">
+          <button class="btn btn-secondary" data-action="confirm-no">Cancel</button>
+          <button class="btn btn-danger" data-action="confirm-yes">Reset Everything</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal" id="levelup-modal" hidden>
+      <div class="card small-card modal-card levelup-card">
+        <span class="levelup-burst"></span>
+        <h2>Level Up!</h2>
+        <div class="levelup-number" id="levelup-number">2</div>
+        <div class="levelup-rewards" id="levelup-rewards"></div>
+        <button class="btn btn-play" data-action="levelup-close">Nice!</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/config.js"></script>
+  <script src="js/util.js"></script>
+  <script src="js/input.js"></script>
+  <script src="js/camera.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/particles.js"></script>
+  <script src="js/weaponModels.js"></script>
+  <script src="js/map.js"></script>
+  <script src="js/nav.js"></script>
+  <script src="js/doors.js"></script>
+  <script src="js/items.js"></script>
+  <script src="js/lootbox.js"></script>
+  <script src="js/ultimate.js"></script>
+  <script src="js/weapons.js"></script>
+  <script src="js/inventory.js"></script>
+  <script src="js/player.js"></script>
+  <script src="js/drop.js"></script>
+  <script src="js/bot.js"></script>
+  <script src="js/zone.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/cosmetics.js"></script>
+  <script src="js/characterModels.js"></script>
+  <script src="js/progression.js"></script>
+  <script src="js/menus.js"></script>
+  <script src="js/matchEvents.js"></script>
+  <script src="js/mythics.js"></script>
+  <script src="js/squads.js"></script>
+  <script src="js/boss.js"></script>
+  <script src="js/dev.js"></script>
+  <script src="js/netcode.js"></script>
+  <script src="js/online.js"></script>
+  <script src="js/devPanel.js"></script>
+  <script src="js/game.js"></script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+{
+  "name": "zone-out",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Zone Out: a browser battle royale, with an online multiplayer server.",
+  "scripts": {
+    "start": "node server/server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
