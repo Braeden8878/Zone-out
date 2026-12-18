@@ -5,6 +5,7 @@ services:
     name: zone-out
     runtime: docker
     plan: free
+    region: virginia
     dockerfilePath: ./Dockerfile
     healthCheckPath: /health
     autoDeploy: true
