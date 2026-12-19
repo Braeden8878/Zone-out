@@ -531,7 +531,7 @@ class Game {
   checkMythics() {
     if (this.demo || !this.player.alive) return;
     for (const item of this.player.inventory.weapons) {
-      if (!item || item.tier !== MYTHIC || this.seenMythic.has(item)) continue;
+      if (!isMythicItem(item) || this.seenMythic.has(item)) continue;
       this.seenMythic.add(item);
       this.trackProgress('mythic', { weaponId: item.weaponId });
     }
@@ -613,7 +613,7 @@ class Game {
     if (f.dropState === 'bus') zoom = 0.45;
     // The view starts wide when you jump and closes in smoothly as the ground comes up.
     else if (f.dropState === 'glide') zoom = 0.5 + (1 - f.altitude) * 0.45 - (f.diving ? 0.04 : 0);
-    else if (f === this.player && f.currentWeapon().weaponId === 'sniper') zoom = CONFIG.sniperZoom;
+    else if (f === this.player && publicWeaponId(f.currentWeapon().weaponId) === 'sniper') zoom = CONFIG.sniperZoom;
     else if (this.demo) zoom = 0.9;
     else if (hasModifier(this, 'sniper')) zoom = 0.85;
     this.zoomPunch = Math.max(0, this.zoomPunch - dt * 1.2);
@@ -942,7 +942,8 @@ function eliminate(world, target, attacker, source) {
   // The kill feed shows "killer [weapon icon] victim" when the weapon is known.
   let icon = null;
   if (killer) {
-    const held = killer.currentWeapon();
+    // The dev-only Minigun Sniper shows as the gun it passes for.
+    const held = publicItem(killer.currentWeapon());
     const heldName = held.kind === 'melee' ? MELEE[held.meleeId].name : WEAPONS[held.weaponId] && WEAPONS[held.weaponId].name;
     if (heldName === source) icon = held;
   }

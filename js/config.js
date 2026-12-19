@@ -431,6 +431,17 @@ const WEAPONS = {
     ultimate: true, botValue: 38,
     role: 'Ultimate Supply Drop only. A zap that shrinks the target for 5 seconds: tiny, slow and only half as dangerous. 12 zaps.',
   },
+  // Dev only, from the dev panel (dev.js). `secret` keeps it out of all loot, merges, guides and
+  // bot picks; `publicAs` is the gun everyone else sees, hears and reads in the kill feed (see
+  // publicItem in items.js). `exact` means rarity doesn't scale its numbers: 50 damage a shot.
+  // It vanishes when dropped or when you die, and is never announced as a Mythic.
+  devSniper: {
+    name: 'Minigun Sniper', secret: true, publicAs: 'sniper', exact: true,
+    ammo: null, reserve: 640, damage: 50, fireRate: 14, spread: 0.006, range: 1800, mag: 80,
+    reload: 2.4, bulletSpeed: 3400, pellets: 1, auto: true, shake: 1.6, botRange: 850, spawnWeight: 0, minTier: MYTHIC,
+    spinUp: 0.7, firingMoveMultiplier: 0.7, flash: 14, kick: 3, casing: 'brass', reloadStyle: 'mag',
+    role: 'Dev only. Spins up like a minigun, then fires sniper rounds at 14 a second for 50 damage each.',
+  },
 };
 
 // Mythic weapons: the Mythic tier of a gun marked `mythic` (from merging two Legendaries) and the

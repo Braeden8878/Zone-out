@@ -30,7 +30,29 @@ function createMeleeItem(meleeId) {
 
 // The highest tier a weapon can reach by merging.
 function maxTierOf(weaponId) {
-  return WEAPONS[weaponId].mythic || WEAPONS[weaponId].ultimate ? MYTHIC : MYTHIC - 1;
+  const w = WEAPONS[weaponId];
+  return w.mythic || w.ultimate || w.secret ? MYTHIC : MYTHIC - 1;
+}
+
+// ---- The dev-only Minigun Sniper ----
+// It passes for another gun (WEAPONS.devSniper.publicAs) wherever anyone else could see it: the
+// online updates (netcode.js), the gunshot sound (server/world.js) and the kill feed.
+
+function isSecretItem(item) {
+  return !!item && item.kind === 'weapon' && !!WEAPONS[item.weaponId] && !!WEAPONS[item.weaponId].secret;
+}
+
+function publicWeaponId(weaponId) {
+  const w = WEAPONS[weaponId];
+  return (w && w.publicAs) || weaponId;
+}
+
+// What everyone else sees: a Legendary copy of the gun it passes for.
+function publicItem(item) {
+  if (!isSecretItem(item)) return item;
+  const weaponId = WEAPONS[item.weaponId].publicAs;
+  const tier = MYTHIC - 1;
+  return { kind: 'weapon', weaponId, tier, ammoInMag: Math.min(item.ammoInMag, getWeaponStats(weaponId, tier).mag) };
 }
 
 // Rarity colour; Mythic shimmers through the rainbow.
@@ -48,7 +70,7 @@ function setLootTheme(themeId) {
 
 // Weapons that can drop on this map. Ultimate weapons never show up as normal loot.
 function weaponPool() {
-  return Object.keys(WEAPONS).filter(id => !WEAPONS[id].ultimate && (!WEAPONS[id].themes || WEAPONS[id].themes.includes(lootTheme)));
+  return Object.keys(WEAPONS).filter(id => !WEAPONS[id].ultimate && !WEAPONS[id].secret && (!WEAPONS[id].themes || WEAPONS[id].themes.includes(lootTheme)));
 }
 
 function ammoPool() {
@@ -155,6 +177,8 @@ function rollUltimateLoot() {
 // ---- Ground items ----
 
 function spawnGroundItem(world, item, x, y, spill) {
+  // The dev-only Minigun Sniper never touches the ground: dropped, it's gone.
+  if (isSecretItem(item)) return;
   const angle = rand(0, TAU);
   const speed = spill ? rand(120, 260) : 0;
   world.items.push({ item, x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, phase: rand(0, TAU), taken: false, born: world.time });

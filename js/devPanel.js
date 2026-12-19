@@ -15,6 +15,8 @@ class DevPanel {
     this.flags = { god: false, ammo: false, speed: false, radar: false };
     this.node = null;
     this.teleportArmed = false;
+    this.armedOp = null;
+    this.armedBtn = null;
     this.dot = document.createElement('button');
     this.dot.className = 'dev-dot';
     this.dot.type = 'button';
@@ -52,7 +54,12 @@ class DevPanel {
   close() {
     if (this.node) this.node.remove();
     this.node = null;
-    this.teleportArmed = false;
+    this.disarm();
+    clearInterval(this.targetTimer);
+    this.targetTimer = null;
+    this.targetSelect = null;
+    this.targetKey = null;
+    this.secretBtn = null;
   }
 
   // ---- Password ----
@@ -136,28 +143,163 @@ class DevPanel {
       row.append(box, el('span', '', text));
       panel.append(row);
     }
-    const give = el('div', 'dev-row dev-give');
-    const weapon = document.createElement('select');
-    for (const [id, w] of Object.entries(WEAPONS)) weapon.append(new Option(w.name, id));
-    const tier = document.createElement('select');
-    RARITIES.forEach((r, i) => tier.append(new Option(r.name, i)));
-    const giveBtn = el('button', 'btn btn-tiny', 'Give');
-    giveBtn.addEventListener('click', () => this.run({ op: 'give', weaponId: weapon.value, tier: Number(tier.value) }));
-    give.append(weapon, tier, giveBtn);
-    panel.append(give);
+
+    // Who items and quick buttons go to: you, or a teammate.
+    const giveRow = el('label', 'dev-row dev-give');
+    this.targetSelect = document.createElement('select');
+    this.targetSelect.addEventListener('change', () => this.updateSecret());
+    giveRow.append(el('span', '', 'Give to'), this.targetSelect);
+    panel.append(giveRow);
+
+    // The item spawner: a picture of every item, in tabs.
+    const tabs = el('div', 'dev-tabs');
+    this.grid = el('div', 'dev-grid');
+    const tabList = [['weapon', 'Weapons'], ['throwable', 'Throwables'], ['consumable', 'Heals and Shields'], ['ammo', 'Ammo']];
+    for (const [kind, text] of tabList) {
+      const tab = el('button', 'dev-tab', text);
+      tab.type = 'button';
+      tab.addEventListener('click', () => {
+        for (const t of tabs.children) t.classList.toggle('active', t === tab);
+        this.showGrid(kind);
+      });
+      tabs.append(tab);
+    }
+    tabs.firstChild.classList.add('active');
+    panel.append(tabs, this.grid);
+    this.showGrid('weapon');
+
+    const quick = el('div', 'dev-buttons');
+    for (const [op, text] of [['heal', 'Full heal + shield'], ['maxAmmo', 'Max ammo'], ['stack', 'Grenades + heals']]) {
+      const b = el('button', 'btn btn-tiny btn-secondary', text);
+      b.addEventListener('click', () => this.run({ op, to: this.target() }));
+      quick.append(b);
+    }
+    panel.append(quick);
+
+    // The dev-only Mythic. Only ever for you.
+    const secretItem = createWeaponItem('devSniper', MYTHIC);
+    this.secretBtn = el('button', 'dev-secret');
+    this.secretBtn.type = 'button';
+    this.secretBtn.append(iconCanvas(secretItem, 40), el('span', '', `${WEAPONS.devSniper.name} (secret Mythic)`));
+    this.secretBtn.addEventListener('click', () => this.run({ op: 'give', kind: 'weapon', id: 'devSniper', tier: MYTHIC }));
+    panel.append(this.secretBtn);
+
+    // Spawns: next to you, or (with the pin) wherever you click on the map next.
     const tele = el('button', 'btn btn-tiny btn-secondary', 'Teleport');
-    tele.addEventListener('click', () => {
-      this.teleportArmed = !this.teleportArmed;
-      tele.textContent = this.teleportArmed ? 'Now click the map (M), minimap or screen' : 'Teleport';
-    });
-    this.teleBtn = tele;
-    const supply = el('button', 'btn btn-tiny btn-secondary', 'Spawn supply drop');
-    supply.addEventListener('click', () => this.run({ op: 'supply' }));
+    tele.addEventListener('click', () => this.arm('teleport', tele, 'Teleport'));
+    panel.append(tele);
+    for (const [op, text] of [['supply', 'Supply drop'], ['ultimate', 'Ultimate Supply Drop'], ['boss', 'Spawn boss']]) {
+      const row = el('div', 'dev-row dev-spawn');
+      const here = el('button', 'btn btn-tiny btn-secondary', text);
+      here.addEventListener('click', () => this.run({ op }));
+      const pin = el('button', 'btn btn-tiny btn-secondary dev-pin', 'At map click');
+      pin.title = 'Then click the map (M), the minimap or the screen';
+      pin.addEventListener('click', () => this.arm(op, pin, 'At map click'));
+      row.append(here, pin);
+      panel.append(row);
+    }
     const kill = el('button', 'btn btn-tiny btn-secondary', 'Kill all bots');
     kill.addEventListener('click', () => this.run({ op: 'killBots' }));
-    panel.append(tele, supply, kill);
+    panel.append(kill);
+
     this.mount(panel);
     this.updateNote();
+    this.updateTargets();
+    this.targetTimer = setInterval(() => this.updateTargets(), 1000);
+  }
+
+  // ---- Item spawner ----
+
+  // Every item of one kind, as pictures. The secret Minigun Sniper has its own button.
+  showGrid(kind) {
+    const grid = this.grid;
+    grid.textContent = '';
+    grid.classList.remove('picking');
+    let entries;
+    if (kind === 'weapon') {
+      entries = Object.keys(WEAPONS).filter(id => !WEAPONS[id].secret).map(id => {
+        const tiers = devTiers('weapon', id);
+        return { id, name: WEAPONS[id].name, item: createWeaponItem(id, clamp(4, tiers[0], tiers[tiers.length - 1])) };
+      });
+    } else if (kind === 'throwable') {
+      entries = Object.keys(THROWABLES).map(id => ({ id, name: THROWABLES[id].name, item: createThrowableItem(id, 4, 1) }));
+    } else if (kind === 'consumable') {
+      entries = CONSUMABLE_ORDER.map(id => ({ id, name: CONSUMABLES[id].name, item: createConsumableItem(id, 1) }));
+    } else {
+      entries = Object.keys(AMMO_TYPES).map(id => ({ id, name: AMMO_TYPES[id].name, item: createAmmoItem(id, 1) }));
+    }
+    for (const e of entries) {
+      const cell = el('button', 'dev-cell');
+      cell.type = 'button';
+      cell.title = e.name;
+      cell.append(iconCanvas(e.item, 44), el('span', '', e.name));
+      cell.addEventListener('click', () => {
+        const tiers = devTiers(kind, e.id);
+        if (tiers) this.showRarities(kind, e, tiers);
+        else this.run({ op: 'give', kind, id: e.id, to: this.target() });
+      });
+      grid.append(cell);
+    }
+    this.gridKind = kind;
+  }
+
+  // The rarities one item comes in, each in its colour. Picking one gives it.
+  showRarities(kind, entry, tiers) {
+    const grid = this.grid;
+    grid.textContent = '';
+    grid.classList.add('picking');
+    const head = el('div', 'dev-pick-head');
+    head.append(el('strong', '', entry.name), el('span', '', 'Pick a rarity'));
+    grid.append(head);
+    for (const tier of tiers) {
+      const r = RARITIES[tier];
+      const b = el('button', `dev-rarity${tier === MYTHIC ? ' mythic' : ''}`);
+      b.type = 'button';
+      b.style.setProperty('--rarity', r.color);
+      const item = kind === 'weapon' ? createWeaponItem(entry.id, tier) : createThrowableItem(entry.id, tier, 1);
+      b.append(iconCanvas(item, 34), el('span', '', r.name));
+      b.addEventListener('click', () => {
+        this.run({ op: 'give', kind, id: entry.id, tier, to: this.target() });
+        this.showGrid(kind);
+      });
+      grid.append(b);
+    }
+    const back = el('button', 'btn btn-tiny btn-secondary dev-back', 'Back');
+    back.addEventListener('click', () => this.showGrid(kind));
+    grid.append(back);
+  }
+
+  // The teammate picked in "Give to", or '' for you.
+  target() {
+    return this.targetSelect ? this.targetSelect.value : '';
+  }
+
+  // Keeps the "Give to" list in step with who's on your team and still in.
+  updateTargets() {
+    const select = this.targetSelect;
+    if (!select || !this.node) return;
+    const game = this.game;
+    const me = game.player;
+    const names = this.inMatch() && me ? game.characters.filter(c => c !== me && c.alive && c.team === me.team).map(c => c.name) : [];
+    const key = names.join('\n');
+    if (key !== this.targetKey) {
+      this.targetKey = key;
+      const keep = select.value;
+      select.textContent = '';
+      select.append(new Option('Me', ''));
+      for (const name of names) select.append(new Option(name, name));
+      select.value = names.includes(keep) ? keep : '';
+    }
+    this.updateNote();
+    this.updateSecret();
+  }
+
+  // The secret sniper can only go to you.
+  updateSecret() {
+    if (!this.secretBtn) return;
+    const mine = !this.target();
+    this.secretBtn.disabled = !mine;
+    this.secretBtn.title = mine ? 'Only you can have it. It vanishes if you drop it or die.' : 'This one can\'t be given to teammates.';
   }
 
   mount(node) {
@@ -203,7 +345,30 @@ class DevPanel {
     this.game.devRadar = this.flags.radar;
   }
 
-  // ---- Teleport ----
+  // ---- Map clicks (teleport and spawns) ----
+
+  // The next click on the map, minimap or screen picks the spot for `op` instead of shooting.
+  arm(op, button, text) {
+    const again = this.teleportArmed && this.armedOp === op;
+    this.disarm();
+    if (again) return;
+    this.teleportArmed = true;
+    this.armedOp = op;
+    this.armedBtn = button;
+    this.armedText = text;
+    button.textContent = 'Now click the map (M), minimap or screen';
+    button.classList.add('armed');
+  }
+
+  disarm() {
+    this.teleportArmed = false;
+    if (this.armedBtn) {
+      this.armedBtn.textContent = this.armedText;
+      this.armedBtn.classList.remove('armed');
+    }
+    this.armedBtn = null;
+    this.armedOp = null;
+  }
 
   onCanvasClick(e) {
     if (!this.teleportArmed || e.button !== 0 || !this.inMatch()) return;
@@ -226,9 +391,8 @@ class DevPanel {
         spot = game.camera.screenToWorld(e.clientX, e.clientY);
       }
     }
-    this.run({ op: 'teleport', x: Math.round(spot.x), y: Math.round(spot.y) });
-    this.teleportArmed = false;
-    if (this.teleBtn) this.teleBtn.textContent = 'Teleport';
+    this.run({ op: this.armedOp || 'teleport', x: Math.round(spot.x), y: Math.round(spot.y) });
+    this.disarm();
     game.showBigMap = false;
   }
 }

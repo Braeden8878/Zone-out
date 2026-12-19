@@ -54,6 +54,18 @@ function createServerMatch(opts) {
   Object.defineProperty(game, 'hurtFlash', { get: () => 0, set() {} });
   Object.defineProperty(game, 'pendingDamage', { get: () => 0, set: v => v > 0 && say('dmg', Math.round(v)) });
 
+  // Runs something for everyone instead of the player being acted for: dev spawns, whose
+  // announcements and sounds everyone should get.
+  game.asEveryone = fn => {
+    const prev = game.ctx;
+    game.ctx = null;
+    try {
+      return fn();
+    } finally {
+      game.ctx = prev;
+    }
+  };
+
   game.withCtx = (ch, fn) => {
     if (!ch || ch.humanId === undefined || game.ctx === ch) return fn();
     const prev = game.ctx;
@@ -182,6 +194,13 @@ function createServerMatch(opts) {
     shared.push({ s: JSON.stringify(['snd', name, netRound(x), netRound(y), o || null]), p: [x, y], r: NET.soundRange });
   };
   Sound.gun = (item, x, y) => {
+    // The dev-only Minigun Sniper: everyone else hears the gun it passes for, its holder the real one.
+    if (isSecretItem(item) && game.ctx && game.ctx.humanId !== undefined) {
+      const shown = publicItem(item);
+      shared.push({ s: JSON.stringify(['gun', { weaponId: shown.weaponId, tier: shown.tier }, netRound(x), netRound(y)]), p: [x, y], r: NET.soundRange, x: game.ctx.humanId });
+      say('gun', { weaponId: item.weaponId, tier: item.tier }, netRound(x), netRound(y));
+      return;
+    }
     shared.push({ s: JSON.stringify(['gun', { weaponId: item.weaponId, tier: item.tier }, netRound(x), netRound(y)]), p: [x, y], r: NET.soundRange, x: game.shooter });
   };
   Sound.pickup = item => say('pickup', enc.args([item])[0]);
@@ -375,6 +394,13 @@ function createServerMatch(opts) {
           events.push(e.s);
         }
         const mine = (personal.get(id) || []).map(ev => (ev[0] === 'raw' ? ev[1] : JSON.stringify(ev)));
+        // The dev-only Minigun Sniper: what everyone's updates show as a plain sniper, its holder's
+        // browser turns back into the real thing (slot, id, rarity, magazine, charges).
+        if (ch && ch.alive) {
+          ch.inventory.weapons.forEach((w, i) => {
+            if (isSecretItem(w)) mine.push(JSON.stringify(['secret', i, w.weaponId, w.tier, w.ammoInMag, w.reserve]));
+          });
+        }
         out.set(id, `{"t":"s","time":${netRound(game.time)},"ack":${acks.get(id) || 0},"d":${delta},"e":[${events.join(',')}],"p":[${mine.join(',')}]}`);
       }
       shared.length = 0;

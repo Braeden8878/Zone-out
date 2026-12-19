@@ -122,7 +122,7 @@ class Inventory {
   // Two Legendaries only become a Mythic while this match still has room for one (MYTHICS.maxPerMatch).
   mergePartner(index) {
     const a = this.weapons[index];
-    if (!a || a.tier >= maxTierOf(a.weaponId)) return -1;
+    if (!a || a.tier >= maxTierOf(a.weaponId) || isSecretItem(a)) return -1;
     if (a.tier + 1 === MYTHIC && !mythicAvailable()) return -1;
     return this.weapons.findIndex((b, i) => i !== index && b && b.weaponId === a.weaponId && b.tier === a.tier);
   }

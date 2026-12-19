@@ -88,9 +88,10 @@ function bossSpawnSpot(world) {
   return best || nearestWalkable(world.map, zone.x, zone.y);
 }
 
-function wakeBoss(world) {
+// `spot` is only given by the dev controls.
+function wakeBoss(world, spot = bossSpawnSpot(world)) {
   const boss = world.boss;
-  const spot = bossSpawnSpot(world);
+  boss.warned = true;
   boss.x = spot.x;
   boss.y = spot.y;
   boss.awake = true;

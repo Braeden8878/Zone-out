@@ -97,7 +97,7 @@ class Effects {
   // When a bullet stops, its streak lingers for a moment and fades out.
   tracerFade(b) {
     if (this.isCulled(b.x, b.y)) return;
-    const long = b.weaponId === 'sniper' || b.weaponId === 'revolver';
+    const long = publicWeaponId(b.weaponId) === 'sniper' || b.weaponId === 'revolver';
     const tail = Math.min(b.travelled, long ? 220 : 90) / b.speed;
     this.tracers.push({ x0: b.x - b.vx * tail, y0: b.y - b.vy * tail, x1: b.x, y1: b.y, color: RARITIES[b.tier].color, width: long ? 6 : 4, life: 0.16, max: 0.16 });
   }

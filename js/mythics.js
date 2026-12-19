@@ -22,8 +22,9 @@ function mythicStyle(weaponId) {
   return MYTHIC_STYLE[weaponId] || MYTHIC_STYLE.merged;
 }
 
+// The dev-only Minigun Sniper is Mythic in name only: no announcement, marker, aura or effects.
 function isMythicItem(item) {
-  return !!item && item.kind === 'weapon' && item.tier === MYTHIC;
+  return !!item && item.kind === 'weapon' && item.tier === MYTHIC && !isSecretItem(item);
 }
 
 // ---- The match limit ----

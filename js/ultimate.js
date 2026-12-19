@@ -20,19 +20,23 @@ function updateUltimateDrops(world, dt) {
   }
 }
 
-function spawnUltimateDrop(world) {
+// `at` is a spot picked with the dev controls: that drop is extra, outside the match's plan and
+// its Mythic limit.
+function spawnUltimateDrop(world, at = null) {
   const plan = world.ultimate;
   const circle = world.zone.next || world.zone.current;
   const a = rand(0, TAU);
   const d = rand(0, circle.r * 0.6);
   const margin = 400;
-  const spot = nearestWalkable(world.map,
+  const spot = at || nearestWalkable(world.map,
     clamp(circle.x + Math.cos(a) * d, margin, world.map.size - margin),
     clamp(circle.y + Math.sin(a) * d, margin, world.map.size - margin));
   world.ultimateDrops.push({ x: spot.x, y: spot.y, timer: ULTIMATE_DROP.warning, landed: false, chest: null });
-  claimMythic();
-  plan.left--;
-  plan.nextAt = plan.left > 0 ? world.time + rand(...ULTIMATE_DROP.gap) : null;
+  if (!at) {
+    claimMythic();
+    plan.left--;
+    plan.nextAt = plan.left > 0 ? world.time + rand(...ULTIMATE_DROP.gap) : null;
+  }
   world.showBanner('ULTIMATE SUPPLY DROP', '#ff3b5c', `A Mythic weapon lands in ${ULTIMATE_DROP.warning} seconds. Follow the beam.`);
   Sound.play('siren');
 }

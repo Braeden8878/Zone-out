@@ -208,6 +208,9 @@ class NetEncoder {
     if (v instanceof Map) return { $m: [...v].map(([k, x]) => [this.value(k, null, depth + 1), this.value(x, null, depth + 1)]) };
     if (v instanceof Set) return { $s: [...v].map(x => this.value(x, null, depth + 1)) };
     if (v instanceof WeakMap || v instanceof WeakSet) return undefined;
+    // The dev-only Minigun Sniper goes out as the gun it passes for. Its holder learns what it
+    // really is from a message only they get (see collect in server/world.js).
+    if (v.kind === 'weapon' && isSecretItem(v)) v = publicItem(v);
     const out = {};
     const cls = v.constructor && v.constructor.name;
     if (cls && cls !== 'Object' && netClass(cls)) out.$k = cls;
@@ -229,6 +232,11 @@ class NetEncoder {
     }
     const cls = obj.constructor && obj.constructor.name;
     if (cls && cls !== 'Object' && netClass(cls)) out.$k = cls;
+    // Bullets from the dev-only Minigun Sniper look like the gun's it passes for.
+    if (typeof obj.weaponId === 'string' && WEAPONS[obj.weaponId] && WEAPONS[obj.weaponId].secret) {
+      out.weaponId = publicWeaponId(obj.weaponId);
+      out.tier = MYTHIC - 1;
+    }
     return out;
   }
 

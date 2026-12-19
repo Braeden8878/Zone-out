@@ -308,6 +308,13 @@ defSound('sniper', { ...GUN, dur: 1.7, variants: 3, gain: 0.85, range: 7000, dri
 defSound('minigun', { ...GUN, dur: 0.18, variants: 5, gain: 0.36, range: 3400, max: 6, pitchVar: 0.07, drive: 0.4 }, s => {
   gunshot(s, { crack: 3800, crackDur: 0.006, body0: 2400, body1: 1100, bodyDur: 0.04, blastDur: 0.05, thump0: 210, thump1: 90, thumpDur: 0.04 });
 });
+// The dev-only Minigun Sniper: a sharp, short sniper crack with an electric zing. Only its holder
+// ever hears this one; everyone else hears a normal sniper (server/world.js).
+defSound('devSniper', { ...GUN, dur: 0.34, variants: 4, gain: 0.5, range: 5000, max: 8, pitchVar: 0.06, drive: 0.5, room: [0.5, 2, 0.25] }, s => {
+  s.noise({ dur: 0.005, peak: 0.9, type: 'highpass', f0: 6000 });
+  gunshot(s, { size: 1.2, crack: 4800, crackDur: 0.008, body0: 1800, body1: 500, bodyDur: 0.06, blastDur: 0.08, thump0: 140, thump1: 50, thumpDur: 0.08, tail: 0.22, tailF: 900 });
+  s.tone({ dur: 0.16, f0: 2400, f1: 600, wave: 'square', peak: 0.08, attack: 0.002, lp: 3000, sweep: 1 });
+});
 defSound('spinUp', { dur: 0.9, gain: 0.35, range: 1800, max: 2 }, s => {
   s.tone({ dur: 0.85, f0: 90, f1: 520, wave: 'sawtooth', peak: 0.25, attack: 0.3, lp: 1800, sweep: 1 });
   s.noise({ dur: 0.85, peak: 0.3, type: 'bandpass', f0: 400, f1: 2400, q: 3, attack: 0.3 });
@@ -1035,6 +1042,7 @@ const RELOAD_CUES = {
   shotgun: [[0.18, 'shellIn'], [0.42, 'shellIn'], [0.66, 'shellIn'], [0.88, 'pump']],
   doubleBarrel: [[0.08, 'breakOpen'], [0.4, 'shellIn'], [0.6, 'shellIn'], [0.88, 'breakClose']],
   sniper: [[0.08, 'bolt'], [0.3, 'magOut'], [0.62, 'magIn'], [0.88, 'bolt']],
+  devSniper: [[0.08, 'bolt'], [0.3, 'magOut'], [0.62, 'magIn'], [0.88, 'bolt']],
   bow: [[0.45, 'nock']],
   crossbow: [[0.15, 'crank'], [0.75, 'nock']],
   rocket: [[0.25, 'rocketLoad'], [0.85, 'magIn']],
@@ -1297,7 +1305,7 @@ const Sound = {
   // Gunshots: the gun's own sound, plus a magical layer for Mythic weapons.
   gun(item, x, y) {
     this.play(item.weaponId, x, y);
-    if (item.tier === MYTHIC) this.play('mythicLayer', x, y);
+    if (isMythicItem(item)) this.play('mythicLayer', x, y);
   },
 
   // Pickups sound brighter with rarity; Legendary and Mythic get their own fanfare.

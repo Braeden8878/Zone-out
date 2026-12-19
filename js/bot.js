@@ -41,7 +41,7 @@ function varyPersonality(typeId, difficultyId) {
   };
   const type = BOT_TYPES[typeId];
   const aggression = rand(0.7, 1.35);
-  const extras = shuffle(Object.keys(WEAPONS).filter(id => !WEAPONS[id].ultimate)).slice(0, randInt(1, 2));
+  const extras = shuffle(Object.keys(WEAPONS).filter(id => !WEAPONS[id].ultimate && !WEAPONS[id].secret)).slice(0, randInt(1, 2));
   const kept = type.favorites.filter(() => chance(0.8));
   return {
     diff,

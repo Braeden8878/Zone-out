@@ -166,11 +166,14 @@ class Character {
     const before = this.spin;
     if (this.triggerHeld && !this.isReloading()) this.spin = Math.min(1, this.spin + dt / stats.spinUp);
     else this.spin = Math.max(0, this.spin - dt / (stats.spinUp * 0.7));
-    if (before === 0 && this.spin > 0) Sound.play('spinUp', this.x, this.y);
+    // The dev-only Minigun Sniper passes for a sniper: only its holder hears it spin (a sound with
+    // no position goes to just them online).
+    const at = stats.publicAs ? [] : [this.x, this.y];
+    if (before === 0 && this.spin > 0) Sound.play('spinUp', ...at);
     if (this.spin > before) this.spinDownPlayed = false;
     else if (!this.spinDownPlayed && before > 0.4 && this.spin < before) {
       this.spinDownPlayed = true;
-      Sound.play('spinDown', this.x, this.y);
+      Sound.play('spinDown', ...at);
     }
     this.spinAngle += dt * this.spin * 45;
   }

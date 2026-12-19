@@ -691,7 +691,7 @@ class Menus {
       guide.append(row);
     };
     for (const [id, w] of Object.entries(WEAPONS)) {
-      if (!w.ultimate) entry(createWeaponItem(id, Math.max(w.minTier, 2)), w.name, w.role);
+      if (!w.ultimate && !w.secret) entry(createWeaponItem(id, Math.max(w.minTier, 2)), w.name, w.role);
     }
     // Mythics get their own list: every Ultimate Supply Drop special, then the merged Mythic guns.
     const mythics = document.getElementById('howto-mythics');

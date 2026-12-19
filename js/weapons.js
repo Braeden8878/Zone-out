@@ -6,13 +6,14 @@ function getWeaponStats(weaponId, tier) {
   const key = weaponId + tier;
   if (!statsCache.has(key)) {
     const base = WEAPONS[weaponId];
-    const rarity = RARITIES[tier];
+    // `exact` weapons keep their numbers at any rarity.
+    const rarity = base.exact ? RARITIES[0] : RARITIES[tier];
     statsCache.set(key, {
       ...base,
       damage: Math.round(base.damage * rarity.damage),
       reload: +(base.reload * rarity.reload).toFixed(2),
       // Ultimate specials keep their exact mag, so their charge counts stay as described.
-      mag: base.ultimate ? base.mag : Math.max(base.mag, Math.round(base.mag * rarity.mag)),
+      mag: base.ultimate || base.exact ? base.mag : Math.max(base.mag, Math.round(base.mag * rarity.mag)),
     });
   }
   return statsCache.get(key);
@@ -100,13 +101,13 @@ function fireWeapon(world, ch, item, charge = 1) {
       bounces: stats.bounces || 0, hitSet: kind === 'disc' ? new Set() : null,
     });
   }
-  if (item.tier === MYTHIC) mythicFired(world, ch, item, muzzle);
+  if (isMythicItem(item)) mythicFired(world, ch, item, muzzle);
   // Shotguns: a cone of sparks and a puff of smoke from the muzzle.
   if (stats.blastSmoke) {
     world.effects.burst(muzzle.x, muzzle.y, { count: 10, angle: ch.aim, spread: stats.spread * 1.6, speed: [300, 700], life: [0.08, 0.2], size: [2, 4], colors: ['#ffe08a', '#ffb347', '#ffffff'], drag: 6 });
     world.effects.burst(muzzle.x, muzzle.y, { count: 4, angle: ch.aim, spread: 0.5, speed: [40, 140], life: [0.5, 0.9], size: [8, 14], colors: ['#d8d4dd', '#b9b4c0'], shape: 'smoke', drag: 2.5 });
   }
-  if (stats.flash) world.effects.muzzleFlash(muzzle.x, muzzle.y, ch.aim, stats.flash, item.tier === MYTHIC ? RARITIES[MYTHIC].color : null);
+  if (stats.flash) world.effects.muzzleFlash(muzzle.x, muzzle.y, ch.aim, stats.flash, isMythicItem(item) ? RARITIES[MYTHIC].color : null);
   const info = MODEL_INFO[item.weaponId];
   if (stats.casing && info.eject) {
     const p = ejectPoint(ch, info);
@@ -353,7 +354,8 @@ function bulletHitsCharacter(world, b) {
       spawnGravityWell(world, b, b.x, b.y);
       return true;
     }
-    const source = WEAPONS[b.weaponId].name;
+    // (The dev-only Minigun Sniper shows up as the gun it passes for.)
+    const source = WEAPONS[publicWeaponId(b.weaponId)].name;
     // Discs slice straight through people, hitting each one once per bounce.
     if (b.kind === 'disc') {
       if (b.hitSet.has(ch)) continue;
@@ -920,7 +922,7 @@ function drawBullets(ctx, world, view) {
 }
 
 function drawTracer(ctx, b) {
-  const long = b.weaponId === 'sniper' || b.weaponId === 'revolver';
+  const long = publicWeaponId(b.weaponId) === 'sniper' || b.weaponId === 'revolver';
   const tail = Math.min(b.travelled, long ? 160 : 70) / b.speed;
   ctx.strokeStyle = withAlpha(RARITIES[b.tier].color, 0.5);
   ctx.lineWidth = long ? 7 : 5;

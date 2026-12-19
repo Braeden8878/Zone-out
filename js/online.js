@@ -505,7 +505,7 @@ class OnlineClient {
     this.queue = [];
     game.net = null;
     game.devRadar = false;
-    this.game.devPanel.teleportArmed = false;
+    this.game.devPanel.disarm();
     this.afterMatch = next === 'results';
     this.setButtonLabels(this.afterMatch);
     game.startDemo();
@@ -620,6 +620,15 @@ class OnlineClient {
   afterUpdate(msg) {
     const game = this.game;
     const m = this.match;
+    // Your dev-only Minigun Sniper arrives looking like a plain sniper (like everyone else sees
+    // it); the server tells just you what it really is.
+    if (msg.p && game.player && game.player.inventory) {
+      for (const e of msg.p) {
+        if (e[0] !== 'secret') continue;
+        const w = game.player.inventory.weapons[e[1]];
+        if (w && WEAPONS[e[2]]) Object.assign(w, { weaponId: e[2], tier: e[3], ammoInMag: e[4], reserve: e[5] });
+      }
+    }
     for (const ch of game.characters) {
       ch.netLast = { x: ch.x, y: ch.y, aim: ch.aim };
       const buf = ch.netBuf || (ch.netBuf = []);

@@ -6,8 +6,8 @@ function spawnLootBox(world, ch) {
   const items = [];
   for (let i = 0; i < SLOT_COUNT; i++) {
     const weapon = inv.removeWeapon(i);
-    // A spent Ultimate weapon is just scrap.
-    if (weapon && (inv.hasAmmoFor(weapon) || !hasOwnCharges(weapon))) items.push(weapon);
+    // A spent Ultimate weapon is just scrap, and the dev-only Minigun Sniper just vanishes.
+    if (weapon && !isSecretItem(weapon) && (inv.hasAmmoFor(weapon) || !hasOwnCharges(weapon))) items.push(weapon);
   }
   const throwable = inv.removeThrowable();
   if (throwable) items.push(throwable);
@@ -74,7 +74,7 @@ function takeFromBox(world, ch, box, item, slot = null) {
     if (target === inv.active) ch.reloadTimer = 0;
     if (!inv.current()) ch.switchSlot(target);
     box.items.splice(at, 1);
-    if (old) box.items.push(old);
+    if (old && !isSecretItem(old)) box.items.push(old);
   } else {
     const result = inv.add(item);
     if (!result.taken) {

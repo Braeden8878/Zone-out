@@ -37,6 +37,7 @@ const MODEL_INFO = {
   stinger: { length: 48, muzzle: [49, 0], hands: [[4, 8], [24, 5]], eject: null, bounds: [-6, -22, 48, 16] },
   stormCaller: { length: 54, muzzle: [57, -2], hands: [[2, 7], [30, 3]], eject: null, bounds: [-17, -22, 58, 16] },
   singularity: { length: 56, muzzle: [57, -1], hands: [[2, 10], [36, 8]], eject: null, bounds: [-12, -18, 57, 19] },
+  devSniper: { length: 84, muzzle: [88, 0], hands: [[3, 6], [40, 4]], eject: [20, -7], bounds: [-22, -19, 88, 15] },
   railgun: { length: 70, muzzle: [72, -0.5], hands: [[2, 7], [40, 5]], eject: null, bounds: [-20, -18, 72, 16] },
   hatchet: { length: 46, muzzle: [46, 0], hands: [[4, 0], [14, 0]], eject: null, bounds: [0, -15, 49, 8] },
   shovel: { length: 52, muzzle: [52, 0], hands: [[2, 0], [20, 0]], eject: null, bounds: [-9, -10, 55, 10] },
@@ -989,6 +990,39 @@ Object.assign(MODEL_INFO, {
 });
 
 Object.assign(WEAPON_MODELS, {
+  // The dev-only Minigun Sniper: a sniper with a spinning three-barrel cluster and a drum magazine.
+  // Only its holder sees it; everyone else sees a plain sniper.
+  devSniper(ctx, c, a) {
+    poly(ctx, [[-20, -5], [8, -6], [8, 5], [2, 5], [-2, 11], [-8, 11], [-11, 5], [-20, 7]], '#2a2440');
+    piece(ctx, -22, -6, 3.5, 13, WM.dark, 1);
+    withMagazine(ctx, a, () => {
+      circlePath(ctx, 21, 8, 6.5);
+      fillStroke(ctx, WM.dark, 2.5);
+      accentPiece(ctx, 17, 6.5, 8, 3, c);
+    });
+    triggerGuard(ctx, 8, 4, 3);
+    piece(ctx, 6, -7, 30, 12, '#3a3352', 3);
+    ctx.fillStyle = c.accent;
+    ctx.fillRect(10, -1, 22, 2);
+    // Three barrels rotating, the one at the back drawn first (like the minigun).
+    const barrels = [0, 1, 2].map(i => {
+      const ang = a.spin + (i * TAU) / 3;
+      return { y: Math.sin(ang) * 4, depth: Math.cos(ang) };
+    }).sort((p, q) => p.depth - q.depth);
+    for (const b of barrels) piece(ctx, 34, b.y - 2, 50, 4, shade(WM.steel, (b.depth - 1) * 0.25), 1);
+    piece(ctx, 44, -7, 4, 14, WM.dark, 1);
+    piece(ctx, 64, -7, 4, 14, WM.dark, 1);
+    piece(ctx, 82, -6.5, 6, 13, WM.dark, 1);
+    piece(ctx, 13, -11, 3, 5, WM.dark, 1);
+    piece(ctx, 28, -11, 3, 5, WM.dark, 1);
+    piece(ctx, 8, -17.5, 30, 7.5, WM.dark, 3);
+    piece(ctx, 36, -18.5, 6, 9.5, WM.dark, 2);
+    piece(ctx, 4, -17, 5, 6.5, WM.dark, 2);
+    accentPiece(ctx, 20, -17, 3, 8, c);
+    ctx.fillStyle = '#ff5ad1';
+    ctx.fillRect(40, -16.5, 1.6, 5.5);
+  },
+
   // A twisted staff with an ice crystal that turns slowly in a cage of frost.
   frostStaff(ctx, c, a) {
     rod(ctx, -12, 0, 44, 0, 5, '#5b7fa6');

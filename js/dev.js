@@ -112,6 +112,123 @@ function devBoostMove(world, ch, x, y) {
   ch.y = clamp(body.y, 0, world.map.size);
 }
 
+// ---- Spawning ----
+
+// Who a dev command is for: you, or a living teammate picked by name.
+function devTarget(world, ch, name) {
+  if (!name) return ch;
+  return world.characters.find(c => c !== ch && c.alive && c.team === ch.team && c.name === name) || null;
+}
+
+// A spot for a spawn: where you clicked the map, or a little in front of you.
+function devSpot(world, ch, cmd, ahead) {
+  const size = world.map.size;
+  const clicked = Number.isFinite(cmd.x) && Number.isFinite(cmd.y);
+  const x = clicked ? cmd.x : ch.x + Math.cos(ch.aim) * ahead;
+  const y = clicked ? cmd.y : ch.y + Math.sin(ch.aim) * ahead;
+  return nearestWalkable(world.map, clamp(x, 60, size - 60), clamp(y, 60, size - 60));
+}
+
+// Spawns and announcements should reach everyone, not just the dev (see asEveryone in server/world.js).
+function devForEveryone(world, fn) {
+  return world.asEveryone ? world.asEveryone(fn) : fn();
+}
+
+// The rarities each item comes in. Heals, shields and ammo have none (null).
+function devTiers(kind, id) {
+  if (kind === 'weapon') {
+    const w = WEAPONS[id];
+    const out = [];
+    for (let t = w.minTier; t <= maxTierOf(id); t++) out.push(t);
+    return out;
+  }
+  if (kind === 'throwable') return [0, 1, 2, 3, 4];
+  return null;
+}
+
+const devHas = (table, id) => typeof id === 'string' && Object.prototype.hasOwnProperty.call(table, id);
+
+// A fresh item from a dev "give": { kind, id, tier }. Null for anything unknown.
+function devMakeItem(cmd) {
+  const id = cmd.id;
+  if (cmd.kind === 'weapon' && devHas(WEAPONS, id)) {
+    const tiers = devTiers('weapon', id);
+    const tier = clamp(Math.round(Number(cmd.tier) || 0), tiers[0], tiers[tiers.length - 1]);
+    return createWeaponItem(id, tier);
+  }
+  if (cmd.kind === 'throwable' && devHas(THROWABLES, id)) {
+    return createThrowableItem(id, clamp(Math.round(Number(cmd.tier) || 0), 0, MYTHIC - 1), THROWABLES[id].stackMax);
+  }
+  if (cmd.kind === 'consumable' && devHas(CONSUMABLES, id)) return createConsumableItem(id, CONSUMABLES[id].stackMax);
+  if (cmd.kind === 'ammo' && devHas(AMMO_TYPES, id)) return createAmmoItem(id, AMMO_TYPES[id].max);
+  return null;
+}
+
+// Puts an item straight into someone's inventory. Whatever doesn't fit drops at their feet.
+// Returns false when nothing was given.
+function devGiveItem(world, target, item) {
+  const inv = target.inventory;
+  let left = null;
+  if (item.kind === 'weapon') {
+    if (inv.freeSlot() >= 0) inv.add(item);
+    else left = item;
+  } else if (item.kind === 'throwable') {
+    const t = inv.throwable;
+    if (t && (t.throwId !== item.throwId || t.tier !== item.tier)) left = item;
+    else {
+      const res = inv.addThrowable(item);
+      left = res.taken ? res.leftover || null : item;
+    }
+  } else {
+    const res = inv.add(item);
+    left = res.taken ? res.leftover || null : item;
+  }
+  // The secret Minigun Sniper can't go on the ground, so with no free slot it isn't given at all.
+  if (left && isSecretItem(left)) return false;
+  if (left && target.isGrounded()) spawnGroundItem(world, left, target.x, target.y, true);
+  return true;
+}
+
+function devGive(world, ch, cmd) {
+  const target = devTarget(world, ch, cmd.to);
+  const item = devMakeItem(cmd);
+  if (!target || !item || !target.alive) return false;
+  if (isSecretItem(item)) {
+    if (target !== ch) {
+      world.toast(`The ${WEAPONS[item.weaponId].name} is yours only. It can't be given to teammates.`, '#ff8a8a');
+      return false;
+    }
+    if (ch.inventory.freeSlot() < 0) {
+      world.toast('Free up a weapon slot for it first.', '#ff8a8a');
+      return false;
+    }
+  }
+  if (!devGiveItem(world, target, item)) return false;
+  world.toast(target === ch ? itemName(item) : `${itemName(item)} for ${target.name}`, itemColor(item), item);
+  return true;
+}
+
+// Quick buttons: full health and shield, full ammo, and a stack of grenades and heals.
+function devQuick(world, ch, cmd) {
+  const target = devTarget(world, ch, cmd.to);
+  if (!target || !target.alive) return false;
+  const inv = target.inventory;
+  if (cmd.op === 'heal') {
+    if (target.downed) finishRevive(world, target, ch);
+    target.health = CONFIG.maxHealth;
+    target.shield = CONFIG.maxShield;
+  } else if (cmd.op === 'maxAmmo') {
+    devRefill(target);
+  } else if (cmd.op === 'stack') {
+    for (const id of CONSUMABLE_ORDER) inv.consumables[id] = CONSUMABLES[id].stackMax;
+    const t = inv.throwable;
+    if (t && t.throwId === 'frag') t.amount = THROWABLES.frag.stackMax;
+    else devGiveItem(world, target, createThrowableItem('frag', 4, THROWABLES.frag.stackMax));
+  }
+  if (target !== ch) world.toast(`Done for ${target.name}`, '#7ee081');
+  return true;
+}
+
 // One dev command: { op, ... }. Returns false for anything it doesn't understand.
 function runDevCommand(world, ch, cmd) {
   if (!ch || !cmd || typeof cmd.op !== 'string') return false;
@@ -125,18 +242,14 @@ function runDevCommand(world, ch, cmd) {
     case 'speed':
       ch.devSpeed = !!cmd.on;
       return true;
-    case 'give': {
-      if (!WEAPONS[cmd.weaponId] || !ch.alive) return false;
-      const tier = clamp(Math.round(Number(cmd.tier) || 0), 0, RARITIES.length - 1);
-      const item = createWeaponItem(cmd.weaponId, Math.min(tier, maxTierOf(cmd.weaponId)));
-      // Straight into a free slot, or swapped for the held weapon (which drops at your feet).
-      const res = ch.inventory.add(item);
-      if (res.dropped && ch.isGrounded()) spawnGroundItem(world, res.dropped, ch.x, ch.y, true);
-      if (ch.inventory.active < 0 || !ch.inventory.weapons[ch.inventory.active]) {
-        ch.inventory.active = ch.inventory.weapons.indexOf(item);
-      }
-      return true;
-    }
+    case 'give':
+      // (Older panels sent just a weapon id.)
+      if (!cmd.kind && cmd.weaponId) return devGive(world, ch, { kind: 'weapon', id: cmd.weaponId, tier: cmd.tier, to: cmd.to });
+      return devGive(world, ch, cmd);
+    case 'heal':
+    case 'maxAmmo':
+    case 'stack':
+      return devQuick(world, ch, cmd);
     case 'teleport': {
       if (!ch.alive) return false;
       const size = world.map.size;
@@ -152,14 +265,31 @@ function runDevCommand(world, ch, cmd) {
       return true;
     }
     case 'supply': {
-      // A normal bonus supply drop, landing next to you.
-      spawnSupplyDrop(world, true);
+      // A normal bonus supply drop, landing next to you (or where you clicked).
+      const spot = devSpot(world, ch, cmd, 160);
+      devForEveryone(world, () => spawnSupplyDrop(world, true));
       const drop = world.supplyDrops[world.supplyDrops.length - 1];
-      if (drop && ch.alive) {
-        const spot = nearestWalkable(world.map, ch.x + 160, ch.y);
+      if (drop) {
         drop.x = spot.x;
         drop.y = spot.y;
       }
+      return true;
+    }
+    case 'ultimate': {
+      // An extra Ultimate Supply Drop with the usual warning for everyone. It doesn't use up the
+      // match's Ultimate drops or its Mythic limit.
+      const spot = devSpot(world, ch, cmd, 260);
+      devForEveryone(world, () => spawnUltimateDrop(world, spot));
+      return true;
+    }
+    case 'boss': {
+      // This map's boss, in any mode: a fresh one, woken up right away near you (or where you clicked).
+      const spot = devSpot(world, ch, cmd, 420);
+      const old = world.boss;
+      if (!old || !old.alive || old.awake) world.boss = createBoss(world);
+      if (!world.bossShots) world.bossShots = [];
+      if (!world.bossPools) world.bossPools = [];
+      devForEveryone(world, () => wakeBoss(world, spot));
       return true;
     }
     case 'killBots':
