@@ -127,7 +127,9 @@ function cleanLooks(hello) {
   }
   const melee = typeof hello.melee === 'string' && GAME.MELEE[hello.melee] ? hello.melee : null;
   const pattern = typeof hello.pattern === 'string' && /^[\w-]{1,20}$/.test(hello.pattern) ? hello.pattern : null;
-  return { color: cleanColor(hello.color), pattern, cosmetics, melee };
+  // Characters are unlocked offline (like cosmetics), so any real character id is accepted.
+  const character = typeof hello.character === 'string' && GAME.CHARACTERS[hello.character] ? hello.character : 'scout';
+  return { color: cleanColor(hello.color), pattern, cosmetics, melee, character };
 }
 
 function send(player, msg) {
@@ -168,7 +170,7 @@ function lobbyView(lobby) {
     teamSize: size,
     maxPlayers: MAX_PLAYERS,
     players: lobby.players.map(p => ({
-      id: p.id, name: p.name, team: p.team, ready: p.ready, color: p.looks.color, connected: !!(p.socket && p.socket.open),
+      id: p.id, name: p.name, team: p.team, ready: p.ready, color: p.looks.color, character: p.looks.character, connected: !!(p.socket && p.socket.open),
     })),
   };
 }
@@ -217,7 +219,7 @@ class MatchRunner {
     this.match = this.sandbox.createServerMatch({
       players: this.players.map(p => ({
         id: p.id, name: p.name, team: p.team, color: p.looks.color, pattern: p.looks.pattern,
-        cosmetics: p.looks.cosmetics, melee: p.looks.melee,
+        cosmetics: p.looks.cosmetics, melee: p.looks.melee, character: p.looks.character,
       })),
       mode: s.mode, difficulty: s.difficulty, boss: s.boss, themeId: this.themeId, seed: this.seed,
     });

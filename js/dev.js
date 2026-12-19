@@ -98,7 +98,7 @@ function devStep(world, ch) {
   if (!ch || !ch.alive) return;
   if (ch.devAmmo) devRefill(ch);
   if (ch.devGod) {
-    ch.health = Math.max(ch.health, CONFIG.maxHealth);
+    ch.health = Math.max(ch.health, maxHealthOf(ch));
     if (ch.downed) finishRevive(world, ch, ch);
   }
 }
@@ -161,6 +161,7 @@ function devMakeItem(cmd) {
   }
   if (cmd.kind === 'consumable' && devHas(CONSUMABLES, id)) return createConsumableItem(id, CONSUMABLES[id].stackMax);
   if (cmd.kind === 'ammo' && devHas(AMMO_TYPES, id)) return createAmmoItem(id, AMMO_TYPES[id].max);
+  if (cmd.kind === 'revive' && id === 'selfRevive') return createSelfReviveItem();
   return null;
 }
 
@@ -215,8 +216,8 @@ function devQuick(world, ch, cmd) {
   const inv = target.inventory;
   if (cmd.op === 'heal') {
     if (target.downed) finishRevive(world, target, ch);
-    target.health = CONFIG.maxHealth;
-    target.shield = CONFIG.maxShield;
+    target.health = maxHealthOf(target);
+    target.shield = maxShieldOf(target);
   } else if (cmd.op === 'maxAmmo') {
     devRefill(target);
   } else if (cmd.op === 'stack') {

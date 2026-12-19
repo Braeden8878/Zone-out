@@ -228,6 +228,8 @@ class DevPanel {
     } else {
       entries = Object.keys(AMMO_TYPES).map(id => ({ id, name: AMMO_TYPES[id].name, item: createAmmoItem(id, 1) }));
     }
+    // The Self Revive Kit lives with the heals.
+    if (kind === 'consumable') entries.push({ id: 'selfRevive', kind: 'revive', name: SELF_REVIVE.name, item: createSelfReviveItem() });
     for (const e of entries) {
       const cell = el('button', 'dev-cell');
       cell.type = 'button';
@@ -236,7 +238,7 @@ class DevPanel {
       cell.addEventListener('click', () => {
         const tiers = devTiers(kind, e.id);
         if (tiers) this.showRarities(kind, e, tiers);
-        else this.run({ op: 'give', kind, id: e.id, to: this.target() });
+        else this.run({ op: 'give', kind: e.kind || kind, id: e.id, to: this.target() });
       });
       grid.append(cell);
     }

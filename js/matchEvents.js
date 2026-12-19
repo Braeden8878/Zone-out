@@ -379,7 +379,7 @@ function checkKillStreak(world) {
   const reward = KILL_STREAKS.rewards.find(r => r.kills === p.kills);
   if (!reward) return;
   world.radarUntil = world.time + reward.radar;
-  if (reward.shield) p.shield = Math.min(CONFIG.maxShield, p.shield + reward.shield);
+  if (reward.shield) p.shield = Math.min(maxShieldOf(p), p.shield + reward.shield);
   world.showBanner(`${reward.kills} kill streak!`, '#ffd23f', reward.text);
   world.effects.ring(p.x, p.y, KILL_STREAKS.radarRange * 0.3, '#ff5a5f', 0.8);
   Sound.play('levelUp');

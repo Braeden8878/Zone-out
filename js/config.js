@@ -130,6 +130,9 @@ const LOOT_TABLE = {
     weaponWithAmmo: 1,
   },
   heals: { bandage: 40, medkit: 12, shieldSmall: 30, shieldBig: 18 },
+  // The Self Revive Kit (SELF_REVIVE below): super rare. Chance per Epic chest, per high loot
+  // location floor spot, and in every Ultimate Supply Drop.
+  selfRevive: { epicChest: 0.3, highFloor: 0.03, ultimate: 1 },
   // Where chest tiers appear. Rare chests replace some building chests, and the most
   // contested locations (closest to the middle of the map) each hold one Epic chest.
   placement: { rareInBuilding: 0.3, epicLocations: 3 },
@@ -574,6 +577,88 @@ const DIFFICULTIES = {
     aggression: 1.45, throwChance: 2, healInFight: 1, cover: true, doors: true, pushWeak: true, strafe: 1.7,
   },
 };
+// Playable characters. Each has one strength and one small weakness, all in `traits`, which are
+// multipliers (1 = normal) so no character dominates:
+//   speed       walking speed             maxHealth / maxShield   how much health / shield fits
+//   healTime    time to use heals         reviveTime              time to revive (others or yourself)
+//   damage      gun damage dealt          melee                   melee damage
+//   reload      every reload's time       shotgunReload           extra reload time factor on shotguns
+//   range       how far bullets fly       openTime                Ultimate Supply Drop opening time
+//   reach       how close you must be to open chests and loot boxes
+//   chestSight  how far away chest rarity tags show up
+//   precisionSpread / closeSpread   spread with precision guns / SMGs and shotguns (CHARACTER_GROUPS)
+//   precisionView                   camera zoom while holding a precision gun (lower = wider view)
+// price 0 is free; the rest are bought once with coins in the shop. color is the outfit's accent.
+const CHARACTERS = {
+  scout: {
+    name: 'Scout', color: '#2ec4b6', price: 0,
+    blurb: 'A quick runner with a long scarf and goggles.',
+    strength: 'Moves 12% faster', weakness: '10% less max health (90)',
+    traits: { speed: 1.12, maxHealth: 0.9 },
+  },
+  tank: {
+    name: 'Tank', color: '#5b6f8f', price: 0,
+    blurb: 'Heavy helmet and armour plates. Hard to bring down.',
+    strength: 'Shield holds 20% more (120)', weakness: 'Moves 8% slower',
+    traits: { maxShield: 1.2, speed: 0.92 },
+  },
+  medic: {
+    name: 'Medic', color: '#ff5d73', price: 900,
+    blurb: 'Field medic with a med bag. Keeps the squad standing.',
+    strength: 'Heals and revives 20% faster', weakness: '10% less gun damage',
+    traits: { healTime: 0.8, reviveTime: 0.8, damage: 0.9 },
+  },
+  engineer: {
+    name: 'Engineer', color: '#ffb703', price: 900,
+    blurb: 'Hard hat, tool belt and a wrench for every lock.',
+    strength: 'Opens Ultimate Drops 25% faster, reaches chests and loot boxes from 20% farther, sees chest rarity 50% farther away',
+    weakness: 'Reloads 12% slower',
+    traits: { openTime: 0.75, reach: 1.2, chestSight: 1.5, reload: 1.12 },
+  },
+  marksman: {
+    name: 'Marksman', color: '#6a994e', price: 1200,
+    blurb: 'Hooded sharpshooter with a scope eyepiece.',
+    strength: '15% tighter aim and a wider view with snipers and rifles', weakness: '15% more spread with SMGs and shotguns',
+    traits: { precisionSpread: 0.85, precisionView: 0.88, closeSpread: 1.15 },
+  },
+  brawler: {
+    name: 'Brawler', color: '#e85d04', price: 1200,
+    blurb: 'Mohawk, hand wraps and a love of close fights.',
+    strength: 'Melee hits 20% harder and shotguns reload 15% faster', weakness: 'Gun range 10% shorter',
+    traits: { melee: 1.2, shotgunReload: 0.85, range: 0.9 },
+  },
+};
+const CHARACTER_ORDER = ['scout', 'tank', 'medic', 'engineer', 'marksman', 'brawler'];
+const DEFAULT_CHARACTER = 'scout';
+// Which guns count as precision (snipers and rifles) and close range (SMGs and shotguns).
+const CHARACTER_GROUPS = {
+  precision: ['rifle', 'burstRifle', 'sniper', 'crossbow', 'railgun'],
+  close: ['smg', 'shotgun', 'doubleBarrel'],
+  shotgun: ['shotgun', 'doubleBarrel'],
+};
+// How far (px) everyone sees a chest's rarity tag; the Engineer's chestSight multiplies it.
+const CHEST_TAG_RANGE = 320;
+// Characters bots pick by personality (weights).
+const BOT_CHARACTERS = {
+  rusher: { scout: 3, brawler: 3, tank: 1 },
+  camper: { marksman: 4, tank: 1, medic: 1 },
+  looter: { engineer: 4, medic: 2, scout: 1 },
+};
+
+// The Self Revive Kit: a Legendary item. Knocked down while carrying one (even in Solo, or as the
+// last one standing on your team), wait `delay` seconds, then hold E for `time` seconds to get
+// back up with `health`. Taking damage restarts it. You carry at most one.
+const SELF_REVIVE = {
+  name: 'Self Revive Kit',
+  tier: 4,
+  delay: 3,
+  time: 5,
+  health: 30,
+  // Bots start using theirs once no enemy is this close.
+  botSafeRange: 380,
+  role: 'Super rare. Knocked down with this, hold E after a few seconds to get yourself back up. Damage interrupts it.',
+};
+
 // Match modes. teams is how many teams drop in (yours included); Solo uses CONFIG.botCount.
 const SQUAD_MODES = {
   solo: { name: 'Solo', size: 1, teams: 0, desc: 'Every player for themselves: you against 30 bots.' },
@@ -596,6 +681,7 @@ const SQUADS = {
   followDistance: 380,
   regroupDistance: 850,
   lootLeash: 650,
+  // (Bleeding out stops completely while a teammate is reviving you, and picks up again if they stop.)
   // Bots go to revive a teammate when no enemy is this close (or nobody is shooting at them).
   reviveSafeRange: 420,
   reviveSearch: 1400,

@@ -203,9 +203,11 @@ class Game {
       if (isPlayer) {
         ch.pattern = skin.pattern || null;
         ch.cosmetics = this.playerCosmetics();
+        setCharacter(ch, Progress.character());
       } else {
         ch.botType = types[i % types.length];
         ch.brain = createBrain(ch.botType, this.difficulty);
+        setCharacter(ch, botCharacter(ch.botType));
         const looks = randomBotLooks(ch.botType, color);
         ch.color = looks.color;
         ch.pattern = looks.pattern;
@@ -616,6 +618,9 @@ class Game {
     else if (f === this.player && publicWeaponId(f.currentWeapon().weaponId) === 'sniper') zoom = CONFIG.sniperZoom;
     else if (this.demo) zoom = 0.9;
     else if (hasModifier(this, 'sniper')) zoom = 0.85;
+    // Marksmen see wider while holding a sniper or rifle.
+    const held = f === this.player && f.isGrounded() ? f.currentWeapon() : null;
+    if (held && held.weaponId && weaponGroup(held.weaponId) === 'precision') zoom *= trait(f, 'precisionView');
     this.zoomPunch = Math.max(0, this.zoomPunch - dt * 1.2);
     this.camera.setZoom(zoom * (1 + this.zoomPunch * 0.3));
     let lead = { x: 0, y: 0 };
@@ -819,6 +824,7 @@ class Game {
       ch.draw(ctx, this.time);
     }
     for (const ch of visible) drawTeamLabels(ctx, this, ch);
+    for (const ch of visible) drawReviveRing(ctx, this, ch);
     for (const ch of visible) {
       if (ch !== this.focus && this.time - ch.lastHurt < 2.5 && this.isVisibleToFocus(ch)) ch.drawHealthBar(ctx);
     }

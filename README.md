@@ -527,7 +527,36 @@ Bots lob frags at enemies hiding behind cover and pop smoke when they're losing 
 | Small Shield | +25 shield, up to 50 | 1.2 s |
 | Shield Potion | +50 shield, up to 100 | 3.5 s |
 
-A ring shows progress while you use an item. You move at about half speed while healing, and shooting cancels it. Shields soak up bullet damage before health does, but the storm goes straight to health.
+A ring shows progress while you use an item. You move at about half speed while healing, and shooting cancels it. Shields soak up bullet damage before health does, but the storm goes straight to health. Caps scale with your character: a Med Kit fills a Scout to 90, and a Shield Potion fills a Tank to 120. Medics use every heal 20% faster.
+
+### Self Revive Kit
+
+A super rare Legendary item (`SELF_REVIVE` in `config.js`), with its own gold injector icon and a heartbeat pickup sound. It drops from Epic chests (30%), Ultimate Supply Drops (always) and, rarely, high loot floor spots (3% each); the chances are in `LOOT_TABLE.selfRevive`. You carry one at most, and it goes into your loot box if you're eliminated.
+
+- Carrying one, dropping to 0 health knocks you down instead of eliminating you, in every mode (Solo too, and even as the last one standing on your team).
+- After 3 seconds a prompt appears: hold **E** for 5 seconds to get back up with 30 health. The kit is used up. Medics are 20% faster at this too.
+- Taking any damage restarts the 5 seconds, so crawl to cover first. A ring over you shows the progress to everyone.
+- Bots value it highly, pick it up from the floor and loot boxes, and use it once the enemy that knocked them is no longer right next to them.
+- The dev panel has a spawn button for it in the Heals and Shields tab.
+
+## Characters
+
+Pick a character in the lobby (single player) or in the multiplayer lobby. Each has its own look, one strength and one small weakness. Every value is a multiplier in `CHARACTERS` in `config.js`, kept to about 10-20% so no character dominates.
+
+| Character | Price | Strength | Weakness |
+| --- | --- | --- | --- |
+| Scout | Free | Moves 12% faster | 10% less max health (90) |
+| Tank | Free | Shield holds 20% more (120) | Moves 8% slower |
+| Medic | 900 coins | Heals and revives 20% faster | 10% less gun damage |
+| Engineer | 900 coins | Opens Ultimate Drops 25% faster, reaches chests and loot boxes from 20% farther, sees chest rarity tags 50% farther away | Reloads 12% slower |
+| Marksman | 1200 coins | 15% tighter spread and a 12% wider view with snipers and rifles | 15% more spread with SMGs and shotguns |
+| Brawler | 1200 coins | Melee hits 20% harder, shotguns reload 15% faster | Gun range 10% shorter |
+
+- **Precision guns** are the rifle, burst rifle, sniper, crossbow and railgun; **close range guns** are the SMG, shotgun and double barrel (`CHARACTER_GROUPS`). Normal chests and loot boxes open instantly for everyone, so the Engineer's speed applies to the timed Ultimate Supply Drop, and its longer reach and rarity tags (shown over unopened chests within 320 px for everyone, 480 px for Engineers) help it loot faster.
+- **Unlocking.** Scout and Tank are free. The others are bought once with coins in the Characters section of the Shop, or with the Unlock button under the trait box in the lobby.
+- **Bots** pick characters that fit their personality (`BOT_CHARACTERS`): Rushers mostly Scout or Brawler, Campers mostly Marksman, Looters mostly Engineer, with the odd Tank or Medic.
+- **Teams.** In Duos and Squads the team panel shows each teammate's character as a small portrait and its name. In the multiplayer lobby each player's character shows next to their name.
+- **Online**, your character is sent with your looks when you join and again whenever you change it in the lobby. Like cosmetics, it is unlocked on your own device.
 
 ## High loot locations
 
@@ -561,7 +590,7 @@ Pick the mode on the main menu. Every mode is offline, and your teammates are bo
 - **Teammates.** Your teammates ride the flight with you, jump when you jump and glide down beside you. On the ground they stay loosely with you (they come back when they get more than about 380 px away), only loot near you, join any fight someone on the team is in, and call out enemies they spot with a ping and a message. Enemy teams land together and stick with their leader too.
 - **No friendly fire.** Your bullets, explosions and Mythics never hurt your own team.
 - **Knockdowns.** In a team, dropping to 0 health knocks you down instead of eliminating you, as long as a teammate is still standing. Downed players crawl at about a quarter of normal speed, can't shoot, heal or loot, and bleed out after 25 seconds (a red ring shows how long is left). Enemies can finish them off. The knock is shown in the kill feed.
-- **Revives.** Stand next to a downed teammate and hold **E** for 4 seconds to get them back up with 30 health. Bleeding slows while someone is reviving. Your bot teammates come to revive you as soon as it's safe enough (or straight away if you're about to bleed out), and they revive each other. Downed bots crawl toward their team.
+- **Revives.** Stand next to a downed teammate and hold **E** for 4 seconds to get them back up with 30 health (Medics take 3.2). Bleeding out pauses completely while someone is reviving you, and picks up again only if they stop or get interrupted. A green progress ring and a "Being revived" label float over anyone being revived, for everyone to see. Your bot teammates come to revive you as soon as it's safe enough (or straight away if you're about to bleed out), and they revive each other. Downed bots crawl toward their team.
 - **Team wipes.** A team is out when no one on it is left standing: any downed members are eliminated at once. The last team with anyone left wins, and your placement is your team's placement (out of 16 or 8 teams).
 - **Pings.** Press **Q** or the middle mouse button to ping the spot under your cursor. It snaps to an enemy (tracking them for 8 seconds) or to an item or chest nearby. Pings show in the world and on the minimap and full map, and your teammates head to any spot or item you ping. In team modes the melee weapon moves to **V**.
 - **HUD.** Teammates have a green ring at their feet and their name over their heads, and enemy teams have their own coloured rings. A panel under the zone panel shows each teammate's health and shields (or DOWN with their bleed-out bar, or REVIVING), and teammates show on the minimap as green arrows (a red cross when they're down). A TEAMS counter sits next to ALIVE. When you're down, the screen goes red at the edges and shows your bleed-out and revive progress. After your team is out you spectate your teammates first.
@@ -647,17 +676,25 @@ There are eight colours. Three are available from the start, and the rest unlock
 
 ## Player models
 
-Players and bots share one detailed cartoon model, drawn in `characterModels.js`:
+Players and bots share one detailed cartoon model, drawn in `characterModels.js`, dressed as one of six characters (`characters.js`):
+
+- **Scout:** a long scarf whose two tails stream out behind while running, goggles pushed up on the head, a spiky tuft of hair and teal sneakers.
+- **Tank:** a steel helmet with a centre ridge and brim, wide armour plates on both shoulders, a back plate, dark gauntlets and boots.
+- **Medic:** a white cap with a red cross, a white coat collar and strap, light blue gloves and a white med bag at the hip.
+- **Engineer:** a wide-brimmed yellow hard hat with a head lamp, a tool belt, a big wrench at the hip and orange work gloves.
+- **Marksman:** a pointed hood, a short leafy cape that sways behind, a red-ringed scope eyepiece and dark green gloves.
+- **Brawler:** an orange mohawk, a tank top, a plaster on the cheek and big striped hand wraps.
+
 
 - **The body** is round with a thick ink outline, shaded from the top left with a highlight and a glint, plus a soft ground shadow and a pale rim so it stands out on every map.
 - **The face** looks where you aim. Eyes blink on their own rhythm, squeeze shut when hit, and get worried brows and a sweat drop under 35 health.
 - **The hands** hold every weapon properly: two hands on rifles, shotguns, SMGs and snipers, one hand on pistols and revolvers (the free hand swings as you walk), a raised pose and a sweeping swoosh for melee, and the string hand pulls back as a bow draws.
 - **Animations:** a bob and a squash with each step, a lean into your movement, recoil that kicks the gun and hands back, a reload where the gun tips up while the other hand swaps the magazine, a flinch with a white hit flash, a healing pose holding the item, and a raised grenade while aiming a throw.
 - **Elimination:** the body pops with a flash, spins up with X eyes and dizzy stars while the hat flies off, then vanishes in a puff just as the loot box lands.
-- **Cosmetics** layer in order: backpack behind, then the held weapon, the body, the face, and the hat set back on the head so the eyes always show. Gliding riders show their skin and hat too.
-- **Bots look varied:** most get a random skin, and many get a random hat, backpack and glider. A Camper keeps its leaf hat and a Looter its brown pack, so their personality hints always show.
+- **Cosmetics** layer in order on every character: the character's back gear (scarf, cape), then any backpack, the held weapon, the body (in your skin colour), the outfit, the default headwear, the face, face gear, then any hat (which replaces the default headwear) set back on the head so the eyes always show, then shoulder and hip gear. Gliding riders show their skin, outfit and hat or headwear too.
+- **Bots look varied:** most get a random skin, and many get a random hat, backpack and glider, on top of the character their personality picked. Rushers still get angry brows and a grin, and Campers heavy-lidded eyes.
 
-Drawing all 26 characters takes about 3 ms a frame in testing, well within the 60 FPS budget.
+Drawing all 31 characters on screen at once (every character model, with their gear, cosmetics and weapons) takes about 2 ms a frame in testing, well within the 60 FPS budget.
 
 ## Weapon merging
 
@@ -665,11 +702,11 @@ Open the inventory (Tab) and look for two of the same weapon at the same rarity.
 
 ## Bot types
 
-Each bot gets one of three personalities, and you can tell them apart at a glance:
+Each bot gets one of three personalities, and a character to match (see Characters):
 
-- **Rusher** (red headband, angry brows and a grin): charges anyone it sees, fights up close and hunts down nearby players.
-- **Looter** (brown backpack): goes after chests and loot from far away. It runs from fights until it has decent gear.
-- **Camper** (leafy green hat and heavy-lidded eyes): holds buildings and cover, prefers snipers and rifles, and fights from long range.
+- **Rusher** (angry brows and a grin, usually a Scout or Brawler): charges anyone it sees, fights up close and hunts down nearby players.
+- **Looter** (usually an Engineer): goes after chests and loot from far away. It runs from fights until it has decent gear.
+- **Camper** (heavy-lidded eyes, usually a Marksman): holds buildings and cover, prefers snipers and rifles, and fights from long range.
 
 All bots loot, heal when hurt, move with the zone, take cover, fight each other and react when they're shot. Their aim is deliberately imperfect. To compare guns, bots estimate the damage each one can deal over a few seconds from a full magazine (reloads included, and only some of a shotgun's pellets landing), plus its rarity. They never swap a Mythic away for an ordinary gun.
 
@@ -734,7 +771,7 @@ Everything here is offline and saved in your browser's `localStorage`. Nothing i
 
 - **XP and levels.** Every match earns XP for your placement, eliminations, damage dealt, time survived and chests opened (rarer chests and supply drops are worth more), plus a big bonus for a win. The results screen counts each part up one at a time and fills your XP bar. Each level needs a little more XP than the last.
 - **Coins.** You earn coins for every match, for kills, for finishing in the top 10, top 3 or first, for every level-up, and for challenges. Your level and coins show at the top of the main menu.
-- **Shop.** Four daily picks that change at midnight (local time), plus three items that are always for sale. Buy with coins, then equip straight from the Shop or later in the Locker.
+- **Shop.** The four paid characters (always for sale, bought once), four daily cosmetic picks that change at midnight (local time), plus three items that are always for sale. Buy with coins, then pick or equip straight from the Shop, or later in the lobby and Locker.
 - **Locker.** Equip skins (colours), hats, backpacks, glider skins, melee skins and your emote. The preview shows the whole outfit, and locked items say how to get them. Everything is drawn in the same thick-outlined cartoon style as the rest of the game.
 - **Emotes.** Press **B** to play your equipped emote: your character bounces, spins or wiggles and a speech bubble pops up (wave, laugh, heart, dance, cool shades, GG and confetti). Bots sometimes emote after a kill too.
 - **Challenges.** Three daily challenges (new each day) and three weekly challenges (new each Monday), such as "Eliminate 6 players", "Open 3 Rare chests" or "Play on 4 different maps". Each shows a progress bar and pays out coins and XP the moment you finish it, with a toast in game. The Challenges button shows a dot when one is done.
@@ -791,7 +828,7 @@ The scripts load in order from `index.html` and share globals. There are no modu
 | `weapons.js` | Weapon stats per rarity, firing (bursts, bow draw, projectiles), bullet travel, melee hits, grenades, smoke and bee clouds, and chain-reaction explosions |
 | `inventory.js` | Melee weapon, gun slots, throwable stack, ammo, heals, merging and choosing the best heal |
 | `player.js` | The `Character` class shared by the player and bots (smooth acceleration, wall sliding, animation state), and the player's controls |
-| `characterModels.js` | Every character drawing: the shaded body, face and eyes, hands holding each weapon, walk, recoil, reload, hurt and heal poses, cosmetics layering, personality hints, health and reload bars, the elimination animation and random bot looks |
+| `characterModels.js` | Every character drawing: the shaded body, face and eyes, hands holding each weapon, walk, recoil, reload, hurt and heal poses, cosmetics layering, health and reload bars, the elimination animation and random bot looks |
 | `drop.js` | The flight vehicles (one per map), jumping, gliding, landing and the bots' spread-out landing plan |
 | `bot.js` | Bot AI: sensing, goal choice, steering around obstacles, aiming and shooting |
 | `zone.js` | The storm's phases and circles |
@@ -800,6 +837,7 @@ The scripts load in order from `index.html` and share globals. There are no modu
 | `progression.js` | The saved profile: XP and levels, coins, the Shop rotation, challenges, the 30-tier reward track, stats and match rewards |
 | `menus.js` | HTML screens: menu, lobby, loading, how to play, settings, pause, inventory, results with the XP breakdown, Locker, Shop, Challenges, Rewards and Stats |
 | `mythics.js` | The Mythic weapons: the per-match limit, pickup announcements and map markers, the held aura, firing screen effects, every Mythic kill effect, and the Frost Nova, Gravity Gun wells, Meteor Marker beacons and meteors, Ricochet discs, attack drones and Shrink Ray |
+| `characters.js` | The six playable characters: trait lookups (`trait`, `maxHealthOf`, `maxShieldOf`...), bot character picks, and each character's outfit and gear drawn in layers |
 | `squads.js` | Solo, Duos and Squads: teams, no friendly fire, knockdowns, bleeding out and revives, team wipes and placement, bot teammates (following, looting near you, reviving, callouts), pings, team rings and labels, the teammate panel and the downed screen |
 | `boss.js` | Boss Mode: the themed bosses, their brain, phases and six attacks, hits from bullets, explosions, melee and the railgun, the Mythic reward, and the boss's drawing, minimap marker, warning glow and health bar |
 | `matchEvents.js` | Match modifiers (including the Night lighting), mid-match events, kill streaks, match quests, the sound markers and their HUD pieces |

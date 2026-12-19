@@ -20,6 +20,11 @@ function createConsumableItem(id, amount = CONSUMABLES[id].pickup) {
   return { kind: 'consumable', id, amount };
 }
 
+// The Self Revive Kit (SELF_REVIVE in config.js): its own item kind, always Legendary.
+function createSelfReviveItem() {
+  return { kind: 'revive', id: 'selfRevive', tier: SELF_REVIVE.tier, amount: 1 };
+}
+
 function createThrowableItem(throwId, tier, amount = THROWABLES[throwId].pickup) {
   return { kind: 'throwable', throwId, tier, amount };
 }
@@ -125,6 +130,7 @@ function rollChestLoot(tierId) {
   const items = [weapon, createAmmoItem(WEAPONS[weapon.weaponId].ammo)];
   const extras = randInt(table.extras[0], table.extras[1]);
   for (let i = 0; i < extras; i++) items.push(rollOfKind(rollKind(LOOT_TABLE.chestExtras), table.tiers));
+  if (tierId === 'epic' && chance(LOOT_TABLE.selfRevive.epicChest)) items.push(createSelfReviveItem());
   return items;
 }
 
@@ -133,6 +139,7 @@ function rollLooseLoot(source = 'floor') {
   const table = LOOT_TABLE[source];
   const kind = rollKind(table.kinds);
   const item = rollOfKind(kind, table.tiers);
+  if (source === 'highFloor' && chance(LOOT_TABLE.selfRevive.highFloor)) return [createSelfReviveItem()];
   if (kind === 'weapon' && chance(table.weaponWithAmmo)) return [item, createAmmoItem(WEAPONS[item.weaponId].ammo)];
   return [item];
 }
@@ -142,11 +149,12 @@ function itemName(item) {
   if (item.kind === 'throwable') return `${RARITIES[item.tier].name} ${THROWABLES[item.throwId].name}${item.amount > 1 ? ` x${item.amount}` : ''}`;
   if (item.kind === 'melee') return MELEE[item.meleeId].name;
   if (item.kind === 'ammo') return `${AMMO_TYPES[item.ammoType].name} x${item.amount}`;
+  if (item.kind === 'revive') return SELF_REVIVE.name;
   return `${CONSUMABLES[item.id].name}${item.amount > 1 ? ` x${item.amount}` : ''}`;
 }
 
 function itemColor(item) {
-  if (item.kind === 'weapon' || item.kind === 'throwable') return RARITIES[item.tier].color;
+  if (item.kind === 'weapon' || item.kind === 'throwable' || item.kind === 'revive') return RARITIES[item.tier].color;
   if (item.kind === 'ammo') return AMMO_TYPES[item.ammoType].color;
   return item.id.startsWith('shield') ? '#4aa8ff' : '#7ee081';
 }
@@ -171,7 +179,9 @@ function rollSupplyLoot() {
 // The Ultimate Supply Drop: one Mythic special and a full set of heals.
 function rollUltimateLoot() {
   const ids = Object.keys(WEAPONS).filter(id => WEAPONS[id].ultimate);
-  return [createWeaponItem(pick(ids), MYTHIC), createConsumableItem('shieldBig', 2), createConsumableItem('medkit', 2)];
+  const loot = [createWeaponItem(pick(ids), MYTHIC), createConsumableItem('shieldBig', 2), createConsumableItem('medkit', 2)];
+  if (chance(LOOT_TABLE.selfRevive.ultimate)) loot.push(createSelfReviveItem());
+  return loot;
 }
 
 // ---- Ground items ----
@@ -392,7 +402,7 @@ function drawGroundItems(ctx, world, view, viewer) {
   for (const gi of world.items) {
     if (gi.x < view.x0 || gi.x > view.x1 || gi.y < view.y0 || gi.y > view.y1) continue;
     const color = itemColor(gi.item);
-    const tier = gi.item.kind === 'weapon' || gi.item.kind === 'throwable' ? gi.item.tier : -1;
+    const tier = gi.item.kind === 'weapon' || gi.item.kind === 'throwable' || gi.item.kind === 'revive' ? gi.item.tier : -1;
     const bob = Math.sin(time * 3 + gi.phase) * 2;
     const pop = clamp((time - gi.born) * 6, 0, 1);
     if (tier >= 3) {
@@ -475,6 +485,25 @@ function drawChests(ctx, world, view) {
     if (!chest.opened && chest.tier === 'epic' && Math.sin(world.time * 2.3 + chest.phase) > 0.96) {
       world.effects.sparkle(chest.x + rand(-18, 18), chest.y + rand(-18, 10), ['#ffc531', '#ffffff'], 1);
     }
+  }
+  drawChestTags(ctx, world, view);
+}
+
+// A rarity tag over unopened chests near you. Engineers see them from farther away (chestSight).
+const CHEST_TAG_COLOR = { basic: '#ffd23f', rare: '#7cc4ff', epic: '#d27bff' };
+function drawChestTags(ctx, world, view) {
+  const viewer = world.focus || world.player;
+  if (!viewer || !viewer.alive || !viewer.isGrounded || !viewer.isGrounded()) return;
+  const range = CHEST_TAG_RANGE * trait(viewer, 'chestSight');
+  for (const chest of world.chests) {
+    if (chest.opened || chest.ultimate || chest.supply) continue;
+    if (chest.x < view.x0 || chest.x > view.x1 || chest.y < view.y0 || chest.y > view.y1) continue;
+    const d = dist(viewer.x, viewer.y, chest.x, chest.y);
+    if (d > range) continue;
+    ctx.globalAlpha = clamp((range - d) / 60, 0, 1);
+    const name = LOOT_TABLE.chests[chest.tier].name.replace(' Chest', '').toUpperCase();
+    drawOutlinedText(ctx, name, chest.x, chest.y - 34, 13, CHEST_TAG_COLOR[chest.tier] || '#ffffff', 'center', FONT_BODY);
+    ctx.globalAlpha = 1;
   }
 }
 
@@ -663,6 +692,38 @@ function drawConsumableIcon(ctx, id) {
   }
 }
 
+// The Self Revive Kit: a gold syringe-style injector with a heart window, on a Legendary glow.
+function drawSelfReviveIcon(ctx) {
+  ctx.fillStyle = 'rgba(255, 197, 49, 0.28)';
+  circlePath(ctx, 0, 0, 19);
+  ctx.fill();
+  ctx.save();
+  ctx.rotate(-0.7);
+  part(ctx, -5, -21, 10, 6, '#8a8f99', 2);
+  part(ctx, -2.5, -26, 5, 6, '#d9e6f2', 1.5);
+  part(ctx, -9, -16, 18, 28, '#ffc531', 5);
+  part(ctx, -5, -9, 10, 14, '#fff6d8', 3);
+  ctx.fillStyle = '#ff5a5f';
+  ctx.beginPath();
+  ctx.moveTo(0, 4);
+  ctx.bezierCurveTo(-6, -1, -4, -7, 0, -4);
+  ctx.bezierCurveTo(4, -7, 6, -1, 0, 4);
+  ctx.fill();
+  part(ctx, -2, 12, 4, 9, '#d9e6f2', 1.5);
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(0, 21);
+  ctx.lineTo(0, 26);
+  ctx.stroke();
+  ctx.restore();
+  ctx.fillStyle = '#ffffff';
+  for (const [x, y, s] of [[13, -12, 3], [-14, 10, 2.4]]) {
+    ctx.fillRect(x - s, y - 0.8, s * 2, 1.6);
+    ctx.fillRect(x - 0.8, y - s, 1.6, s * 2);
+  }
+}
+
 function drawAmmoIcon(ctx, ammoType) {
   const color = AMMO_TYPES[ammoType].color;
   if (ammoType === 'arrows') {
@@ -748,6 +809,7 @@ function drawItemIcon(ctx, item, x, y, size) {
     const scale = size / 40;
     ctx.scale(scale, scale);
     if (item.kind === 'ammo') drawAmmoIcon(ctx, item.ammoType);
+    else if (item.kind === 'revive') drawSelfReviveIcon(ctx);
     else drawConsumableIcon(ctx, item.id);
   }
   ctx.restore();

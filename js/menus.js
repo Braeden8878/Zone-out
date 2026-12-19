@@ -62,6 +62,19 @@ function iconCanvas(item, size) {
   return canvas;
 }
 
+// A character portrait (outfit and gear on the player's own skin colour) on a small canvas.
+function characterCanvas(id, size, color) {
+  const canvas = el('canvas', 'char-icon');
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = canvas.height = size * dpr;
+  canvas.style.width = canvas.style.height = `${size}px`;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(dpr, dpr);
+  ctx.translate(size / 2, size / 2);
+  drawCharacterPortrait(ctx, id, size, color);
+  return canvas;
+}
+
 class Menus {
   constructor(game) {
     this.game = game;
@@ -151,6 +164,12 @@ class Menus {
         break;
       case 'skin':
         this.pickSkin(button.dataset.skin);
+        break;
+      case 'pick-character':
+        this.pickCharacter(button.dataset.id);
+        break;
+      case 'buy-character':
+        this.buyCharacter(button.dataset.id);
         break;
       case 'difficulty':
         game.settings.difficulty = button.dataset.value;
@@ -425,6 +444,29 @@ class Menus {
   renderShop() {
     const shop = Progress.shopToday();
     this.setCoins('shop-coins');
+    const chars = document.getElementById('shop-characters');
+    chars.replaceChildren();
+    for (const id of CHARACTER_ORDER) {
+      const info = CHARACTERS[id];
+      const card = el('div', 'cosmetic-card');
+      card.style.setProperty('--rarity', info.color);
+      card.append(characterCanvas(id, 76, this.game.currentSkin().color), el('span', 'cosmetic-name', info.name));
+      const traits = el('div', 'char-traits-mini');
+      traits.append(el('span', 'trait-good', `+ ${info.strength}`), el('span', 'trait-bad', `- ${info.weakness}`));
+      card.append(traits);
+      let button;
+      if (Progress.ownsCharacter(id)) {
+        card.classList.add('equipped');
+        card.append(el('span', 'cosmetic-badge', info.price ? 'Owned' : 'Free'));
+        button = this.actionButton(Progress.character() === id ? 'Picked' : 'Pick', 'pick-character', { id });
+      } else {
+        button = this.actionButton('', 'buy-character', { id });
+        button.append(coinText(info.price));
+        if (Progress.profile.coins < info.price) button.classList.add('disabled');
+      }
+      card.append(button);
+      chars.append(card);
+    }
     document.getElementById('shop-refresh').textContent = `New items in ${formatCountdown(shop.refreshIn)}`;
     for (const [id, list] of [['shop-daily', shop.daily], ['shop-always', shop.always]]) {
       const grid = document.getElementById(id);
@@ -581,6 +623,7 @@ class Menus {
   openLobby() {
     this.returnTo = 'menu';
     this.show('lobby');
+    this.renderCharacters();
     this.renderSkins();
     document.getElementById('lobby-info').textContent =
       lobbyLine(this.game.settings);
@@ -607,12 +650,101 @@ class Menus {
     document.getElementById('skin-name').textContent = current.name;
   }
 
+  // ---- Characters ----
+
+  // The character cards and the trait box, in the lobby and the multiplayer lobby.
+  renderCharacters() {
+    const color = this.game.currentSkin().color;
+    const current = Progress.character();
+    const shown = this.charFocus && CHARACTERS[this.charFocus] ? this.charFocus : current;
+    for (const [gridId, traitsId, size] of [['char-grid', 'char-traits', 56], ['mp-char-grid', 'mp-char-traits', 44]]) {
+      const grid = document.getElementById(gridId);
+      if (!grid) continue;
+      grid.replaceChildren();
+      for (const id of CHARACTER_ORDER) {
+        const info = CHARACTERS[id];
+        const owned = Progress.ownsCharacter(id);
+        const card = el('button', 'char-card');
+        card.dataset.action = 'pick-character';
+        card.dataset.id = id;
+        card.style.setProperty('--accent', info.color);
+        card.classList.toggle('selected', id === current);
+        card.classList.toggle('locked', !owned);
+        card.append(el('span', 'char-accent'), characterCanvas(id, size, color), el('span', 'char-name', info.name));
+        card.append(el('span', 'char-price', owned ? (id === current ? 'Picked' : info.price ? 'Owned' : 'Free') : `${info.price} coins`));
+        grid.append(card);
+      }
+      this.renderCharacterTraits(document.getElementById(traitsId), shown);
+    }
+  }
+
+  renderCharacterTraits(box, id) {
+    if (!box) return;
+    const info = CHARACTERS[id];
+    box.replaceChildren();
+    box.append(el('strong', '', info.name), el('p', 'char-blurb', info.blurb));
+    const good = el('div', 'trait');
+    good.append(el('span', 'trait-good', '+'), el('span', '', info.strength));
+    const bad = el('div', 'trait');
+    bad.append(el('span', 'trait-bad', '-'), el('span', '', info.weakness));
+    box.append(good, bad);
+    if (!Progress.ownsCharacter(id)) {
+      const buy = el('button', 'btn btn-tiny');
+      buy.dataset.action = 'buy-character';
+      buy.dataset.id = id;
+      buy.append(`Unlock for `, coinText(info.price));
+      if (Progress.profile.coins < info.price) buy.classList.add('disabled');
+      box.append(buy);
+    }
+  }
+
+  pickCharacter(id) {
+    if (!CHARACTERS[id]) return;
+    this.charFocus = id;
+    if (Progress.pickCharacter(id)) {
+      this.charFocus = null;
+      // Online, the lobby hears about it straight away.
+      const online = this.game.online;
+      if (online && online.connected && online.lobby && !online.match) online.hello();
+    }
+    this.renderCharacters();
+    if (this.current === 'shop') this.renderShop();
+  }
+
+  buyCharacter(id) {
+    const result = Progress.buyCharacter(id);
+    const msg = document.getElementById('shop-msg');
+    if (!result.ok) {
+      if (this.current === 'shop') {
+        msg.textContent = result.reason;
+        msg.className = 'shop-msg';
+      } else {
+        const box = document.getElementById(this.current === 'multiplayer' ? 'mp-char-traits' : 'char-traits');
+        if (box) box.append(el('p', 'char-blurb', result.reason));
+      }
+      return;
+    }
+    Sound.play('coin');
+    Progress.pickCharacter(id);
+    this.charFocus = null;
+    if (this.current === 'shop') {
+      this.renderShop();
+      msg.textContent = `${CHARACTERS[id].name} unlocked and picked! Change character any time in the lobby.`;
+      msg.className = 'shop-msg good';
+      this.setCoins('shop-coins', true);
+    }
+    this.renderCharacters();
+    const online = this.game.online;
+    if (online && online.connected && online.lobby && !online.match) online.hello();
+  }
+
   pickSkin(id) {
     const skin = SKINS.find(s => s.id === id);
     if (!skin || !this.game.skinUnlocked(skin)) return;
     this.game.settings.skin = id;
     this.game.saveSettings();
     this.renderSkins();
+    this.renderCharacters();
   }
 
   // A big, bouncing copy of your character with the chosen skin and cosmetics.
@@ -633,6 +765,7 @@ class Menus {
     }
     const ch = this.previewCharacter;
     const t = now / 1000;
+    ch.character = this.charFocus && CHARACTERS[this.charFocus] ? this.charFocus : Progress.character();
     ch.color = skin.color;
     ch.pattern = skin.pattern || null;
     ch.cosmetics = this.game.playerCosmetics();
@@ -726,6 +859,15 @@ class Menus {
       const row = el('p', 'bot-row');
       row.append(el('strong', '', `${diff.name}: `), document.createTextNode(diff.desc));
       difficulty.append(row);
+    }
+    const chars = document.getElementById('howto-characters');
+    for (const id of CHARACTER_ORDER) {
+      const info = CHARACTERS[id];
+      const row = el('p', 'bot-row');
+      const name = el('strong', '', `${info.name}${info.price ? ` (${info.price} coins)` : ' (free)'}: `);
+      name.style.color = shade(info.color, -0.15);
+      row.append(name, document.createTextNode(`${info.strength}. Weakness: ${info.weakness.charAt(0).toLowerCase()}${info.weakness.slice(1)}.`));
+      chars.append(row);
     }
     const bots = document.getElementById('howto-bots');
     for (const type of Object.values(BOT_TYPES)) {
@@ -883,6 +1025,7 @@ class Menus {
     const groups = [
       ['Weapons', 'weapon', (a, b) => b.tier - a.tier || weaponPower(b) - weaponPower(a)],
       ['Throwables', 'throwable', (a, b) => b.tier - a.tier],
+      ['Self Revive', 'revive', () => 0],
       ['Heals', 'consumable', (a, b) => CONSUMABLE_ORDER.indexOf(b.id) - CONSUMABLE_ORDER.indexOf(a.id)],
       ['Ammo', 'ammo', (a, b) => b.amount - a.amount],
     ];
@@ -941,6 +1084,7 @@ class Menus {
       const info = CONSUMABLES[item.id];
       return `${inv.consumables[item.id]} / ${info.stackMax} carried, +${info.amount} ${info.stat}`;
     }
+    if (item.kind === 'revive') return inv.selfRevives > 0 ? 'You already carry one' : SELF_REVIVE.role;
     const t = inv.throwable;
     return t ? `Carrying ${itemName(t)}` : 'Your throwable slot is empty';
   }
@@ -1041,6 +1185,12 @@ class Menus {
       } else {
         row.classList.add('empty');
       }
+      heals.append(row);
+    }
+    if (inv.selfRevives > 0) {
+      const row = this.supplyRow(createSelfReviveItem(), SELF_REVIVE.name, '1 / 1', `Knocked down: hold E after ${SELF_REVIVE.delay}s to get back up`);
+      row.style.setProperty('--rarity', RARITIES[SELF_REVIVE.tier].color);
+      row.classList.add('rarity-row');
       heals.append(row);
     }
 

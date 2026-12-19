@@ -85,6 +85,10 @@
             <p class="lobby-info" id="lobby-info"></p>
           </div>
           <div class="skins-panel">
+            <h3>Character</h3>
+            <p class="lobby-hint">Each character has one strength and one small weakness. Scout and Tank are free; unlock the rest in the Shop. Skins and cosmetics work on every character.</p>
+            <div class="char-grid" id="char-grid"></div>
+            <div class="char-traits" id="char-traits"></div>
             <h3>Skins</h3>
             <p class="lobby-hint">Win matches and get kills to unlock more colours. Hats, backpacks, gliders, melee skins and emotes are in the Locker.</p>
             <div class="skin-grid" id="skin-grid"></div>
@@ -134,6 +138,11 @@
             <div class="mp-players">
               <h3>Players <span id="mp-count"></span></h3>
               <ul class="mp-player-list" id="mp-player-list"></ul>
+              <div class="field">
+                <span class="field-label">Your character</span>
+                <div class="char-grid compact" id="mp-char-grid"></div>
+                <div class="char-traits compact" id="mp-char-traits"></div>
+              </div>
               <div class="field" id="mp-team-field" hidden>
                 <span class="field-label">Your team</span>
                 <div class="segmented" id="mp-teams"></div>
@@ -200,7 +209,12 @@
             <h3>Goal</h3>
             <p>You and 30 bots fly across a random map. Press Space to jump out, glide down with WASD (hold Shift to dive and land sooner) and land wherever you like. Everyone lands with just a melee weapon, so grab a gun fast, open chests and be the last one alive.</p>
             <h3>Solo, Duos and Squads</h3>
-            <p>Pick a mode on the main menu. In Duos you team up with one bot against 15 other pairs; in Squads with three bots against 7 other squads. Your teammates jump with you, stay near you, loot close by, fight alongside you and call out enemies with pings. Teammates show with a green ring, on the minimap and in the panel under it with their health and shields. In a team, dropping to 0 health knocks you down instead: you can only crawl, and you bleed out in 25 seconds unless a teammate holds E next to you for 4 seconds to revive you. You can revive them the same way. A team is out when nobody on it is left standing. Press Q or the middle mouse button to ping a spot, an item or an enemy (melee moves to V).</p>
+            <p>Pick a mode on the main menu. In Duos you team up with one bot against 15 other pairs; in Squads with three bots against 7 other squads. Your teammates jump with you, stay near you, loot close by, fight alongside you and call out enemies with pings. Teammates show with a green ring, on the minimap and in the panel under it with their health and shields. In a team, dropping to 0 health knocks you down instead: you can only crawl, and you bleed out in 25 seconds unless a teammate holds E next to you for 4 seconds to revive you. While someone is reviving you, the bleed out pauses completely (a green ring and "Being revived" show over you), and it picks up again only if they stop. You can revive them the same way. A team is out when nobody on it is left standing. Press Q or the middle mouse button to ping a spot, an item or an enemy (melee moves to V).</p>
+            <h3>Characters</h3>
+            <p>Pick one of six characters in the lobby. Each has its own look, one strength and one small weakness (all about 10 to 20 percent, so none is best at everything). Scout and Tank are free; Medic, Engineer, Marksman and Brawler are unlocked once with coins in the Shop. Skins and every cosmetic work on all of them, and in Duos and Squads the team panel shows each teammate's character.</p>
+            <div id="howto-characters"></div>
+            <h3>Self Revive Kit</h3>
+            <p>A super rare Legendary item, mostly found in Epic chests, high loot locations and every Ultimate Supply Drop. You carry one at most. If you are knocked down while carrying it, even in Solo, wait 3 seconds, then hold E for 5 seconds to get back up with 30 health. The kit is used up. Taking damage restarts it, so crawl to cover first. Bots find and use them too.</p>
             <h3>Multiplayer</h3>
             <p>Play with friends online. Someone runs the Zone Out server (see the README), and everyone opens its address. The host presses Multiplayer and Create Lobby, then shares the 4-letter code. Friends press Multiplayer, type the code and Join. The host picks the mode, difficulty, map and Boss Mode. In Duos and Squads, everyone picks a team. Once everyone is Ready, the host starts the match, and empty spots fill with bots.</p>
             <h3>Boss Mode</h3>
@@ -229,7 +243,7 @@
               <dt>Q</dt><dd>Melee weapon (in Duos and Squads: ping)</dd>
               <dt>V</dt><dd>Melee weapon in Duos and Squads</dd>
               <dt>Middle mouse</dt><dd>Ping a spot, item or enemy for your team</dd>
-              <dt>Hold E</dt><dd>Revive a knocked-down teammate</dd>
+              <dt>Hold E</dt><dd>Revive a knocked-down teammate, or yourself with a Self Revive Kit</dd>
               <dt>G</dt><dd>Hold to aim a grenade, release to throw</dd>
               <dt>F</dt><dd>Use the best heal</dd>
               <dt>X</dt><dd>Drop held gun</dd>
@@ -392,6 +406,8 @@
           <span class="coin-count" id="shop-coins"></span>
         </div>
         <p class="shop-msg" id="shop-msg"></p>
+        <div class="shop-section-title"><h3>Characters</h3><span class="refresh">Bought once, yours to keep</span></div>
+        <div class="cosmetic-grid" id="shop-characters"></div>
         <div class="shop-section-title"><h3>Daily Picks</h3><span class="refresh" id="shop-refresh"></span></div>
         <div class="cosmetic-grid" id="shop-daily"></div>
         <div class="shop-section-title"><h3>Always Available</h3></div>
@@ -503,6 +519,7 @@
   <script src="js/ui.js"></script>
   <script src="js/cosmetics.js"></script>
   <script src="js/characterModels.js"></script>
+  <script src="js/characters.js"></script>
   <script src="js/progression.js"></script>
   <script src="js/menus.js"></script>
   <script src="js/matchEvents.js"></script>

@@ -241,7 +241,7 @@ function chooseGoal(world, bot, brain) {
   const enemyNear = target && targetDist < 700;
   const skill = target ? skillVs(world, brain, target) : brain.diff;
   const healsNow = skill === brain.diff ? brain.healsInFight : brain.healsVsBots;
-  if (hp < 60 && bot.inventory.bestHeal(bot.health, bot.shield) && targetDist > 380 && (!enemyNear || healsNow)) return 'heal';
+  if (hp < 60 && bot.inventory.bestHeal(bot.health, bot.shield, bot) && targetDist > 380 && (!enemyNear || healsNow)) return 'heal';
   // Halfway through opening the Ultimate drop: keep at it unless someone is right there.
   if (bot.opening && targetDist > 300) return 'ultimate';
   brain.ultimate = botWantsUltimate(world, bot, brain);
@@ -263,7 +263,7 @@ function chooseGoal(world, bot, brain) {
     if (hp < (endgame ? 20 : PACING.retreatBelow) && targetDist > PACING.retreatMinDist) return 'cover';
     // Smart bots break off to cover to heal or reload, unless they are finishing someone off.
     if (skill.cover && !brain.pushing && targetDist > 170) {
-      if (hp < 90 && bot.inventory.bestHeal(bot.health, bot.shield) && healsNow) return 'cover';
+      if (hp < 90 && bot.inventory.bestHeal(bot.health, bot.shield, bot) && healsNow) return 'cover';
       if (bot.isReloading() && hp < 150) return 'cover';
     }
     return 'fight';
@@ -482,6 +482,7 @@ function itemValue(bot, item) {
     return t.throwId === item.throwId && t.tier === item.tier && t.amount < THROWABLES[t.throwId].stackMax ? 1.2 : 0;
   }
   if (item.kind === 'consumable') return inv.consumables[item.id] < CONSUMABLES[item.id].stackMax ? 1.5 : 0;
+  if (item.kind === 'revive') return inv.selfRevives > 0 ? 0 : 4;
   if (item.kind === 'ammo') {
     const uses = inv.weapons.some(w => w && WEAPONS[w.weaponId].ammo === item.ammoType);
     return uses && inv.ammo[item.ammoType] < AMMO_TYPES[item.ammoType].max * 0.6 ? 1.2 : 0;
@@ -611,7 +612,7 @@ function act(world, bot, brain, dt) {
       if (brain.goal === 'cover') {
         // Safe behind something: smart bots heal up or reload, then go back in.
         if (brain.diff.cover && !hasLineOfSight(world.map, bot.x, bot.y, target.x, target.y)) {
-          const heal = bot.inventory.bestHeal(bot.health, bot.shield);
+          const heal = bot.inventory.bestHeal(bot.health, bot.shield, bot);
           if (!bot.healing && heal && bot.health + bot.shield < 190) bot.startHeal(heal);
           else if (!bot.healing && !bot.isReloading()) bot.startReload();
           return null;
@@ -624,7 +625,7 @@ function act(world, bot, brain, dt) {
     }
     case 'heal':
       shutDoorOnEnemy(world, bot, brain, target);
-      if (!bot.healing) bot.startHeal(bot.inventory.bestHeal(bot.health, bot.shield));
+      if (!bot.healing) bot.startHeal(bot.inventory.bestHeal(bot.health, bot.shield, bot));
       return null;
     case 'loot':
       return lootStep(world, bot, brain);

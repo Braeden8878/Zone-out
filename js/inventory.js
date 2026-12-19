@@ -14,6 +14,8 @@ class Inventory {
     this.consumables = {};
     for (const type of Object.keys(AMMO_TYPES)) this.ammo[type] = 0;
     for (const id of CONSUMABLE_ORDER) this.consumables[id] = 0;
+    // Self Revive Kits carried (at most one).
+    this.selfRevives = 0;
   }
 
   // The gun in the active slot, or null when holding the melee weapon or an empty slot.
@@ -51,6 +53,11 @@ class Inventory {
       return { taken: amount > 0, amount, leftover: left > 0 ? createAmmoItem(item.ammoType, left) : null };
     }
     if (item.kind === 'throwable') return this.addThrowable(item);
+    if (item.kind === 'revive') {
+      if (this.selfRevives >= 1) return { taken: false };
+      this.selfRevives = 1;
+      return { taken: true, amount: 1 };
+    }
     if (item.kind === 'consumable') {
       const room = CONSUMABLES[item.id].stackMax - this.consumables[item.id];
       const amount = Math.min(room, item.amount);
@@ -182,9 +189,10 @@ class Inventory {
   }
 
   // The heal that makes the most sense right now, or null if nothing would help.
-  bestHeal(health, shield) {
+  // `owner` (optional) is who carries it: Scouts and Tanks hold a different amount (healCapOf).
+  bestHeal(health, shield, owner = null) {
     const has = id => this.consumables[id] > 0;
-    const helps = id => (CONSUMABLES[id].stat === 'health' ? health : shield) < CONSUMABLES[id].cap;
+    const helps = id => (CONSUMABLES[id].stat === 'health' ? health : shield) < healCapOf(owner, CONSUMABLES[id]);
     const order = [];
     if (health < 50) order.push('medkit', 'bandage');
     order.push('shieldSmall', 'shieldBig', 'bandage', 'medkit');

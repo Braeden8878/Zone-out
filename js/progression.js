@@ -76,6 +76,9 @@ function defaultProfile() {
     coins: 0,
     owned: COSMETICS.filter(c => c.starter).map(c => c.id),
     equipped: { hat: null, backpack: null, glider: null, melee: null, emote: 'wave' },
+    // Playable characters owned (the free ones always) and the one picked in the lobby.
+    characters: CHARACTER_ORDER.filter(id => !CHARACTERS[id].price),
+    character: DEFAULT_CHARACTER,
     passClaimed: [],
     stats: { killsByWeapon: {}, damage: 0, timePlayed: 0, chests: 0, top10: 0, coinsEarned: 0, challengesDone: 0 },
     challenges: { daily: null, weekly: null },
@@ -143,6 +146,10 @@ const Progress = {
       challenges: { ...base.challenges, ...(saved.challenges || {}) },
     } : base;
     for (const id of base.owned) if (!this.profile.owned.includes(id)) this.profile.owned.push(id);
+    if (!Array.isArray(this.profile.characters)) this.profile.characters = [];
+    this.profile.characters = this.profile.characters.filter(id => CHARACTERS[id]);
+    for (const id of base.characters) if (!this.profile.characters.includes(id)) this.profile.characters.push(id);
+    if (!this.ownsCharacter(this.profile.character)) this.profile.character = DEFAULT_CHARACTER;
     this.refreshChallenges();
     this.grantPassRewards();
     this.save();
@@ -160,6 +167,35 @@ const Progress = {
     }
     this.profile = null;
     this.load();
+  },
+
+  // ---- Characters ----
+
+  ownsCharacter(id) {
+    return !!CHARACTERS[id] && (!CHARACTERS[id].price || this.profile.characters.includes(id));
+  },
+
+  character() {
+    const id = this.profile.character;
+    return this.ownsCharacter(id) ? id : DEFAULT_CHARACTER;
+  },
+
+  pickCharacter(id) {
+    if (!this.ownsCharacter(id)) return false;
+    this.profile.character = id;
+    this.save();
+    return true;
+  },
+
+  buyCharacter(id) {
+    const info = CHARACTERS[id];
+    if (!info || !info.price) return { ok: false, reason: 'Not for sale' };
+    if (this.ownsCharacter(id)) return { ok: false, reason: 'You already have that character' };
+    if (this.profile.coins < info.price) return { ok: false, reason: `You need ${info.price - this.profile.coins} more coins` };
+    this.profile.coins -= info.price;
+    this.profile.characters.push(id);
+    this.save();
+    return { ok: true };
   },
 
   // ---- Cosmetics ----

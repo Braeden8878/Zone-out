@@ -15,6 +15,10 @@ function spawnLootBox(world, ch) {
     const heal = inv.removeConsumable(id, inv.consumables[id]);
     if (heal) items.push(heal);
   }
+  if (inv.selfRevives > 0) {
+    inv.selfRevives = 0;
+    items.push(createSelfReviveItem());
+  }
   for (const type of Object.keys(AMMO_TYPES)) {
     const ammo = inv.removeAmmo(type);
     if (ammo) items.push(ammo);
@@ -35,7 +39,7 @@ function updateLootBoxes(world) {
 function lootBoxBestTier(box) {
   let best = -1;
   for (const item of box.items) {
-    if ((item.kind === 'weapon' || item.kind === 'throwable') && item.tier > best) best = item.tier;
+    if ((item.kind === 'weapon' || item.kind === 'throwable' || item.kind === 'revive') && item.tier > best) best = item.tier;
   }
   return best;
 }
@@ -107,7 +111,7 @@ function takeMatchingAmmo(world, ch, box) {
 function takeAmmoAndHeals(world, ch, box) {
   let count = 0;
   for (const item of [...box.items]) {
-    if (item.kind !== 'ammo' && item.kind !== 'consumable') continue;
+    if (item.kind !== 'ammo' && item.kind !== 'consumable' && item.kind !== 'revive') continue;
     if (takeFromBox(world, ch, box, item)) count++;
   }
   return count;
@@ -239,6 +243,7 @@ function botLootBox(world, bot, box) {
   for (const item of [...box.items]) {
     if (item.kind === 'throwable' && itemValue(bot, item) > 0) takeFromBox(world, bot, box, item);
     if (item.kind === 'consumable' && (bot.brain.typeId === 'looter' || itemValue(bot, item) > 0)) takeFromBox(world, bot, box, item);
+    if (item.kind === 'revive' && itemValue(bot, item) > 0) takeFromBox(world, bot, box, item);
   }
   takeMatchingAmmo(world, bot, box);
   inv.autoMerge();

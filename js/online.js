@@ -112,6 +112,7 @@ class OnlineClient {
       t: 'hello', protocol: NET.protocol, token: sessionStorage.getItem(ONLINE_TOKEN) || null,
       name: this.playerName(), color: skin.color, pattern: skin.pattern || null,
       cosmetics: game.playerCosmetics(), melee: Progress.equipped('melee') || null,
+      character: Progress.character(),
     });
   }
 
@@ -333,6 +334,7 @@ class OnlineClient {
     const me = this.me();
     this.el('mp-lobby-code').textContent = lobby.code;
     this.el('mp-count').textContent = `(${lobby.players.length}/${lobby.maxPlayers})`;
+    this.game.menus.renderCharacters();
     const list = this.el('mp-player-list');
     list.textContent = '';
     for (const p of lobby.players) {
@@ -341,6 +343,12 @@ class OnlineClient {
       const dot = el('span', 'mp-dot');
       dot.style.background = p.color;
       row.append(dot, el('span', 'mp-player-name', p.name));
+      const info = CHARACTERS[p.character];
+      if (info) {
+        const tag = el('span', 'mp-tag mp-char', info.name);
+        tag.style.setProperty('--accent', info.color);
+        row.append(tag);
+      }
       if (lobby.teams) row.append(el('span', 'mp-tag', `Team ${p.team + 1}`));
       if (p.id === lobby.hostId) row.append(el('span', 'mp-tag mp-host', 'Host'));
       else row.append(el('span', `mp-tag ${p.ready ? 'mp-ready' : 'mp-waiting'}`, p.ready ? 'Ready' : 'Not ready'));

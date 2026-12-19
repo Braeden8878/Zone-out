@@ -542,20 +542,20 @@ function drawGlider(ctx, ch, time) {
 // The rider seen from above while gliding: the shaded body, wide eyes and their hat.
 function drawGliderRider(ctx, ch, time, eyeY) {
   // The hat peeks out over the top of the head, behind the body, so it never covers the eyes.
-  const hat = ch.botType === 'camper' ? null : ch.cosmetics && ch.cosmetics.hat;
+  // Without one, the character's own headwear (hair, helmet, hood, cap) shows instead.
+  const hat = ch.cosmetics && ch.cosmetics.hat;
   if (hat && HAT_DRAW[hat]) {
     ctx.save();
     ctx.translate(0, -13);
     ctx.scale(0.8, 0.8);
     HAT_DRAW[hat](ctx, 18, Math.PI / 2, time);
     ctx.restore();
-  } else if (ch.botType === 'camper') {
-    ctx.save();
-    ctx.translate(0, -12);
-    drawCamperLeafHat(ctx, { radius: 15 });
-    ctx.restore();
   }
   drawCharacterBody(ctx, 18, ch.color, ch.pattern, time);
+  const gear = { character: ch.character, radius: 18, aim: Math.PI / 2, color: ch.color, blinkSeed: ch.blinkSeed || 0 };
+  drawCharacterGear(ctx, gear, 'outfit', time, false);
+  if (!hat || !HAT_DRAW[hat]) drawCharacterGear(ctx, gear, 'head', time, false);
+  drawCharacterGear(ctx, gear, 'side', time, false);
   for (const s of [-1, 1]) {
     circlePath(ctx, s * 6, eyeY, 4);
     fillStroke(ctx, '#ffffff', 1.5);

@@ -134,9 +134,9 @@ function drawCharacterModel(ctx, ch, time) {
   ctx.fillStyle = CHARACTER_MODEL.rim;
   ctx.fill();
 
-  // Back layer: backpacks (the Looter's brown pack, or a cosmetic one).
+  // Back layer: the character's own back gear (scarf tails, cape), then any cosmetic backpack.
   const backpack = cos && cos.backpack && BACKPACK_DRAW[cos.backpack] ? cos.backpack : null;
-  if (ch.botType === 'looter' && !backpack) drawLooterPack(ctx, ch);
+  if (!ch.downed) drawCharacterGear(ctx, ch, 'back', time, moving);
   if (backpack) {
     ctx.save();
     ctx.rotate(ch.aim + Math.PI);
@@ -153,22 +153,26 @@ function drawCharacterModel(ctx, ch, time) {
   const busy = ch.healing || ch.opening || ch.downed;
   if (!busy) drawHeldWeapon(ctx, ch, item, time, moving);
 
+  // Body, then the character's outfit and default headwear (hair, helmet, hood, cap), then the face
+  // on top so the eyes always show. A cosmetic hat replaces the default headwear.
+  const hat = cos && cos.hat && HAT_DRAW[cos.hat] ? cos.hat : null;
   drawCharacterBody(ctx, r, ch.color, ch.pattern, time);
+  drawCharacterGear(ctx, ch, 'outfit', time, moving);
+  if (!hat) drawCharacterGear(ctx, ch, 'head', time, moving);
   drawCharacterFace(ctx, ch, time, flinch);
+  drawCharacterGear(ctx, ch, 'face', time, moving);
   if (motion && ch.emote.id === 'cool') drawCoolShades(ctx, ch);
 
-  // Head layer: the Rusher's headband sits under any hat; Campers always wear their leaf hat.
   // Hats sit toward the back of the head and a little smaller, so the eyes always show.
-  if (ch.botType === 'rusher') drawRusherHeadband(ctx, ch);
-  const hat = ch.botType === 'camper' ? 'leaf' : cos && cos.hat && HAT_DRAW[cos.hat] ? cos.hat : null;
   if (hat) {
     ctx.save();
     ctx.translate(-Math.cos(ch.aim) * r * CHARACTER_MODEL.hatBack, -Math.sin(ch.aim) * r * CHARACTER_MODEL.hatBack);
     ctx.scale(CHARACTER_MODEL.hatScale, CHARACTER_MODEL.hatScale);
-    if (hat === 'leaf') drawCamperLeafHat(ctx, ch);
-    else HAT_DRAW[hat](ctx, r, ch.aim, time);
+    HAT_DRAW[hat](ctx, r, ch.aim, time);
     ctx.restore();
   }
+  // Shoulder and hip gear (armour plates, med bag, wrench) sits over the body's edge.
+  drawCharacterGear(ctx, ch, 'side', time, moving);
 
   if (busy && !ch.downed) drawUsePose(ctx, ch, time);
   if (ch.aimingThrow && ch.inventory.throwable) drawThrowPose(ctx, ch);
@@ -353,7 +357,7 @@ function drawCharacterFeet(ctx, ch, moving) {
   const c = Math.cos(dir);
   const s = Math.sin(dir);
   const stride = moving ? Math.sin(ch.walkPhase) * 8 : 0;
-  const color = shade(ch.color, -0.3);
+  const color = bootColor(ch);
   for (const side of [-1, 1]) {
     const along = stride * side;
     const across = r * 0.5 * side;
@@ -368,9 +372,12 @@ function drawCharacterFeet(ctx, ch, moving) {
 
 // ---- Hands and held weapons ----
 
+// Hands wear the character's gloves (the Brawler's are bigger, striped hand wraps).
 function drawHand(ctx, ch, x, y, size = CHARACTER_MODEL.hand) {
+  if (ch.character === 'brawler') size *= 1.15;
   circlePath(ctx, x, y, size);
-  fillStroke(ctx, ch.color, 3);
+  fillStroke(ctx, gloveColor(ch), 3);
+  drawGloveDetail(ctx, ch, x, y, size);
   ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
   circlePath(ctx, x - size * 0.3, y - size * 0.3, size * 0.35);
   ctx.fill();
@@ -516,64 +523,6 @@ function drawThrowPose(ctx, ch) {
   drawHand(ctx, ch, hx - Math.cos(ch.aim) * 6, hy - Math.sin(ch.aim) * 6);
 }
 
-// ---- Personality hints ----
-
-function drawRusherHeadband(ctx, ch) {
-  const r = ch.radius;
-  const back = ch.aim + Math.PI;
-  const color = BOT_TYPES.rusher.color;
-  ctx.strokeStyle = INK;
-  ctx.lineWidth = 9;
-  ctx.beginPath();
-  ctx.arc(0, 0, r * 0.82, back - 1.3, back + 1.3);
-  ctx.stroke();
-  ctx.strokeStyle = color;
-  ctx.lineWidth = 5;
-  ctx.stroke();
-  const tx = Math.cos(back) * r;
-  const ty = Math.sin(back) * r;
-  ctx.fillStyle = color;
-  ctx.strokeStyle = INK;
-  ctx.lineWidth = 2;
-  for (const s of [-0.35, 0.35]) {
-    ctx.beginPath();
-    ctx.moveTo(tx, ty);
-    ctx.lineTo(tx + Math.cos(back + s) * 14, ty + Math.sin(back + s) * 14);
-    ctx.lineTo(tx + Math.cos(back + s * 2) * 10, ty + Math.sin(back + s * 2) * 10);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-  }
-}
-
-function drawLooterPack(ctx, ch) {
-  const r = ch.radius;
-  const color = BOT_TYPES.looter.color;
-  ctx.save();
-  ctx.rotate(ch.aim + Math.PI);
-  roundRectPath(ctx, r * 0.35, -r * 0.7, r * 0.75, r * 1.4, 7);
-  fillStroke(ctx, color, 3);
-  ctx.fillStyle = shade(color, -0.3);
-  ctx.fillRect(r * 0.6, -r * 0.45, r * 0.32, r * 0.9);
-  ctx.restore();
-}
-
-function drawCamperLeafHat(ctx, ch) {
-  const r = ch.radius;
-  const color = BOT_TYPES.camper.color;
-  circlePath(ctx, 0, 0, r * 0.62);
-  fillStroke(ctx, color, 3);
-  for (let i = 0; i < 5; i++) {
-    const a = (i / 5) * TAU + 0.4;
-    ctx.beginPath();
-    ctx.ellipse(Math.cos(a) * r * 0.55, Math.sin(a) * r * 0.55, r * 0.32, r * 0.16, a, 0, TAU);
-    fillStroke(ctx, shade(color, i % 2 ? 0.2 : -0.1), 2);
-  }
-  circlePath(ctx, 0, 0, r * 0.25);
-  ctx.fillStyle = shade(color, 0.3);
-  ctx.fill();
-}
-
 // ---- Overlays ----
 
 function drawPlayerMarker(ctx, r) {
@@ -621,9 +570,9 @@ function drawCharacterHealthBar(ctx, ch) {
   ctx.fillStyle = INK;
   ctx.fill();
   ctx.fillStyle = '#5fd25b';
-  ctx.fillRect(x, y, w * (ch.health / CONFIG.maxHealth), 4);
+  ctx.fillRect(x, y, w * clamp(ch.health / maxHealthOf(ch), 0, 1), 4);
   ctx.fillStyle = '#4aa8ff';
-  ctx.fillRect(x, y + 4, w * (ch.shield / CONFIG.maxShield), 4);
+  ctx.fillRect(x, y + 4, w * clamp(ch.shield / maxShieldOf(ch), 0, 1), 4);
 }
 
 // ---- Elimination ----
@@ -631,8 +580,8 @@ function drawCharacterHealthBar(ctx, ch) {
 // Snapshot of what the knocked-out character looked like, for the elimination animation.
 function eliminationSnapshot(ch) {
   return {
-    color: ch.color, pattern: ch.pattern, r: ch.radius, aim: ch.aim,
-    hat: ch.botType === 'camper' ? 'leaf' : ch.cosmetics && ch.cosmetics.hat,
+    color: ch.color, pattern: ch.pattern, r: ch.radius, aim: ch.aim, character: ch.character,
+    hat: ch.cosmetics && ch.cosmetics.hat,
     spin: Math.random() < 0.5 ? 1 : -1,
     hatDir: ch.aim + Math.PI + (Math.random() - 0.5) * 1.4,
   };
@@ -651,7 +600,11 @@ function drawEliminationModel(ctx, d, k, time) {
   const squash = 1 + pop * 0.25;
   ctx.scale(shrink * squash, shrink / squash);
   ctx.globalAlpha = 1 - k * 0.3;
+  const gear = { character: d.character, radius: r, aim: d.aim, color: d.color, blinkSeed: 0 };
   drawCharacterBody(ctx, r, d.color, d.pattern, time);
+  drawCharacterGear(ctx, gear, 'outfit', time, false);
+  if (!d.hat) drawCharacterGear(ctx, gear, 'head', time, false);
+  drawCharacterGear(ctx, gear, 'side', time, false);
   // X eyes.
   ctx.save();
   ctx.rotate(d.aim);
@@ -698,8 +651,7 @@ function drawEliminationModel(ctx, d, k, time) {
     ctx.translate(hx, hy);
     ctx.rotate(d.spin * fly * 5);
     ctx.globalAlpha = 1 - Math.max(0, k - 0.7) / 0.3;
-    if (d.hat === 'leaf') drawCamperLeafHat(ctx, { radius: r * 0.8 });
-    else if (HAT_DRAW[d.hat]) HAT_DRAW[d.hat](ctx, r * 0.8, -Math.PI / 2, time);
+    if (HAT_DRAW[d.hat]) HAT_DRAW[d.hat](ctx, r * 0.8, -Math.PI / 2, time);
     ctx.restore();
   }
 }
@@ -717,8 +669,8 @@ function drawStar(ctx, x, y, s) {
 
 // ---- Bot looks ----
 
-// Random skins and cosmetics for bots, so a lobby of 39 looks varied. Personality hints always
-// win: Campers keep their leaf hat (no other hat) and Looters their brown pack (no other backpack).
+// Random skins and cosmetics for bots, so a lobby of 39 looks varied. Their character (picked by
+// personality, see botCharacter) gives each its outfit.
 const BOT_LOOKS = { skinChance: 0.6, hatChance: 0.55, backpackChance: 0.35, gliderChance: 0.6 };
 
 function randomBotLooks(botType, fallbackColor) {
@@ -729,8 +681,8 @@ function randomBotLooks(botType, fallbackColor) {
     looks.pattern = skin.pattern || null;
   }
   const ofType = type => COSMETICS.filter(c => c.type === type).map(c => c.id);
-  if (botType !== 'camper' && chance(BOT_LOOKS.hatChance)) looks.cosmetics.hat = pick(ofType('hat').filter(id => HAT_DRAW[id]));
-  if (botType !== 'looter' && chance(BOT_LOOKS.backpackChance)) looks.cosmetics.backpack = pick(ofType('backpack').filter(id => BACKPACK_DRAW[id]));
+  if (chance(BOT_LOOKS.hatChance)) looks.cosmetics.hat = pick(ofType('hat').filter(id => HAT_DRAW[id]));
+  if (chance(BOT_LOOKS.backpackChance)) looks.cosmetics.backpack = pick(ofType('backpack').filter(id => BACKPACK_DRAW[id]));
   if (chance(BOT_LOOKS.gliderChance)) looks.cosmetics.glider = pick(ofType('glider'));
   return looks;
 }

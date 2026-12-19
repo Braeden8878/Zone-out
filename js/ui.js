@@ -573,9 +573,9 @@ function drawVitals(ctx, game, x, y) {
   const hud = game.hud;
   const player = game.player;
   panel(ctx, x, y, width, 42, UI.panel, UI.radiusSmall + 2);
-  bar(ctx, x + 8, y + 7, width - 16, 11, hud.shield / CONFIG.maxShield, hud.shieldTrail / CONFIG.maxShield, UI.shield, String(Math.ceil(player.shield)));
+  bar(ctx, x + 8, y + 7, width - 16, 11, hud.shield / maxShieldOf(player), hud.shieldTrail / maxShieldOf(player), UI.shield, String(Math.ceil(player.shield)));
   const low = player.health < 30 ? 0.5 + Math.sin(game.time * 8) * 0.5 : 0;
-  bar(ctx, x + 8, y + 22, width - 16, 13, hud.health / CONFIG.maxHealth, hud.healthTrail / CONFIG.maxHealth, low > 0.5 ? '#ff6b6b' : UI.health, String(Math.ceil(player.health)));
+  bar(ctx, x + 8, y + 22, width - 16, 13, hud.health / maxHealthOf(player), hud.healthTrail / maxHealthOf(player), low > 0.5 ? '#ff6b6b' : UI.health, String(Math.ceil(player.health)));
 }
 
 // A rounded bar that eases to its value; recent damage shows as a pale chunk that drains away.
@@ -665,7 +665,7 @@ function drawHotbar(ctx, game, player, x, y) {
 
 function drawConsumables(ctx, player, x, y) {
   const inv = player.inventory;
-  const best = inv.bestHeal(player.health, player.shield);
+  const best = inv.bestHeal(player.health, player.shield, player);
   const size = 52;
   const gap = 8;
   CONSUMABLE_ORDER.forEach((id, i) => {
@@ -682,6 +682,17 @@ function drawConsumables(ctx, player, x, y) {
     drawItemIcon(ctx, { kind: 'consumable', id }, sx + size / 2, y + size / 2 - 2, 34);
     ctx.globalAlpha = 1;
     drawOutlinedText(ctx, String(count), sx + size - 8, y + size - 10, 15, '#ffffff', 'right');
+    // The Self Revive Kit sits just above the heals while you carry one.
+    if (i === CONSUMABLE_ORDER.length - 1 && inv.selfRevives > 0) {
+      const ky = y - size - 10;
+      roundRectPath(ctx, sx, ky, size, size, UI.radius);
+      ctx.fillStyle = shade(tierColor(SELF_REVIVE.tier), -0.55);
+      ctx.fill();
+      ctx.lineWidth = UI.outline;
+      ctx.strokeStyle = tierColor(SELF_REVIVE.tier);
+      ctx.stroke();
+      drawItemIcon(ctx, createSelfReviveItem(), sx + size / 2, ky + size / 2, 36);
+    }
     if (highlighted) {
       roundRectPath(ctx, sx + size / 2 - 11, y - 14, 22, 22, 6);
       fillStroke(ctx, '#ffd23f', 3);
@@ -733,7 +744,7 @@ function drawPrompt(ctx, game, cx, y) {
 
 function drawUseLabel(ctx, player, cx, y) {
   if (player.opening) {
-    const left = Math.max(0, ULTIMATE_DROP.openTime - player.opening.time);
+    const left = Math.max(0, openTimeOf(player) - player.opening.time);
     drawOutlinedText(ctx, `Opening Ultimate Drop  ${left.toFixed(1)}s`, cx, y, 20, tierColor(MYTHIC), 'center', FONT_BODY);
     return;
   }
@@ -821,7 +832,7 @@ function drawCrosshair(ctx, game) {
   let ring = 0;
   let ringColor = '#ffd23f';
   if (p.opening) {
-    ring = p.opening.time / ULTIMATE_DROP.openTime;
+    ring = p.opening.time / openTimeOf(p);
     ringColor = tierColor(MYTHIC);
   } else if (reloading) ring = p.reloadProgress();
   else if (p.charging) {

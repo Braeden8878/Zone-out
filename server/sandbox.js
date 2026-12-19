@@ -70,7 +70,7 @@ function compile(extraFiles, exportNames) {
 }
 
 const EXPORTS = ['createServerMatch', 'CONFIG', 'MAP_THEMES', 'DIFFICULTIES', 'SQUAD_MODES', 'WEAPONS', 'RARITIES',
-  'MELEE', 'SKINS', 'COSMETICS', 'devPasswordHash', 'DEV', 'NET', 'NetEncoder', 'NET_SKIP_WORLD', 'netStatics', 'maxTierOf'];
+  'MELEE', 'SKINS', 'COSMETICS', 'CHARACTERS', 'devPasswordHash', 'DEV', 'NET', 'NetEncoder', 'NET_SKIP_WORLD', 'netStatics', 'maxTierOf'];
 
 function createSandbox(extraFiles = [path.join(__dirname, 'world.js')]) {
   if (!compiled) compiled = compile(extraFiles, EXPORTS);

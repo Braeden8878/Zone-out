@@ -81,6 +81,11 @@ function fireWeapon(world, ch, item, charge = 1) {
     range = stats.range * (0.35 + 0.65 * charge);
     speedScale = 0.6 + 0.4 * charge;
   }
+  // Character traits (CHARACTERS in config.js): Medics hit a little softer, Brawlers' shots fall
+  // short sooner, Marksmen aim tighter with precision guns and looser with close range ones.
+  damage *= trait(ch, 'damage');
+  range *= trait(ch, 'range');
+  const spread = stats.spread * spreadTrait(ch, item.weaponId);
   ch.opening = null;
   if (kind === 'rail') {
     fireRail(world, ch, item, start, stats);
@@ -90,7 +95,7 @@ function fireWeapon(world, ch, item, charge = 1) {
   if (kind === 'beacon') throwBeacon(world, ch, item, stats);
   if (kind === 'drone') spawnDrone(world, ch, item, stats);
   for (let i = 0; i < stats.pellets && kind !== 'rail' && !placed; i++) {
-    const angle = ch.aim + rand(-stats.spread, stats.spread) * moving;
+    const angle = ch.aim + rand(-spread, spread) * moving;
     const speed = stats.bulletSpeed * speedScale * (stats.pellets > 1 ? rand(0.9, 1.1) : 1);
     world.bullets.push({
       x: start.x, y: start.y,
@@ -131,9 +136,10 @@ function fireWeapon(world, ch, item, charge = 1) {
 // ---- Mythic specials ----
 
 // The railgun hits instantly along a straight line, through walls and everyone in the way.
-function fireRail(world, ch, item, start, stats) {
+function fireRail(world, ch, item, start, base) {
   const dx = Math.cos(ch.aim);
   const dy = Math.sin(ch.aim);
+  const stats = { ...base, damage: base.damage * trait(ch, 'damage'), range: base.range * trait(ch, 'range') };
   const end = { x: start.x + dx * stats.range, y: start.y + dy * stats.range };
   for (const other of world.characters) {
     if (other === ch || !other.isGrounded()) continue;
@@ -485,7 +491,7 @@ function bulletImpact(world, ob, x, y, angle) {
 
 function explodeBullet(world, b) {
   const stats = getWeaponStats(b.weaponId, b.tier);
-  queueExplosion(world, b.x - b.vx * 0.006, b.y - b.vy * 0.006, b.splash, stats.damage, b.owner, stats.name, stats.objectDamage);
+  queueExplosion(world, b.x - b.vx * 0.006, b.y - b.vy * 0.006, b.splash, stats.damage * trait(b.owner, 'damage'), b.owner, stats.name, stats.objectDamage);
 }
 
 function burstHive(world, b, x, y) {
@@ -544,13 +550,13 @@ function meleeHit(world, ch) {
     if (d > s.reach + other.radius) continue;
     if (Math.abs(angleDiff(ch.aim, angleTo(ch.x, ch.y, other.x, other.y))) > s.arc / 2) continue;
     if (!hasLineOfSight(world.map, ch.x, ch.y, other.x, other.y)) continue;
-    damageCharacter(world, other, s.damage, ch, name);
+    damageCharacter(world, other, s.damage * trait(ch, 'melee'), ch, name);
     other.vx += Math.cos(ch.aim) * 220;
     other.vy += Math.sin(ch.aim) * 220;
     world.effects.blood(other.x, other.y, ch.aim, other.shield > 0 ? '#7cc4ff' : other.color);
     landed = true;
   }
-  if (meleeHitsBoss(world, ch, s.reach, s.arc, s.damage, name)) landed = true;
+  if (meleeHitsBoss(world, ch, s.reach, s.arc, s.damage * trait(ch, 'melee'), name)) landed = true;
   const hx = ch.x + Math.cos(ch.aim) * (ch.radius + s.reach * 0.55);
   const hy = ch.y + Math.sin(ch.aim) * (ch.radius + s.reach * 0.55);
   for (const ob of world.map.grid.query(hx - 30, hy - 30, hx + 30, hy + 30)) {

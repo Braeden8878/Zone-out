@@ -787,6 +787,13 @@ defSound('pickupLegendary', { dur: 1.3, gain: 0.5, range: 900, max: 2 }, s => {
   s.tone({ dur: 0.9, f0: 392, wave: 'triangle', peak: 0.12, attack: 0.05, vib: 4, vibRate: 5 });
   s.noise({ dur: 0.9, peak: 0.08, type: 'highpass', f0: 7000, attack: 0.05 });
 });
+// The Self Revive Kit: a heartbeat thump under a rising, hopeful chime.
+defSound('pickupRevive', { dur: 1.4, gain: 0.55, range: 900, max: 2 }, s => {
+  s.thump({ t: 0, f0: 120, f1: 60, dur: 0.12, peak: 0.6 });
+  s.thump({ t: 0.18, f0: 110, f1: 55, dur: 0.12, peak: 0.45 });
+  [659, 880, 1109, 1319].forEach((f, i) => s.bell({ t: 0.3 + i * 0.08, f, dur: 0.8, peak: 0.13, ratios: [1, 2, 3], decays: [1, 0.4, 0.2] }));
+  s.tone({ t: 0.3, dur: 0.7, f0: 440, f1: 880, wave: 'sine', peak: 0.12, attack: 0.05 });
+});
 defSound('pickupMythic', { dur: 1.8, gain: 0.55, range: 900, max: 2 }, s => {
   [523, 659, 784, 1047].forEach(f => s.tone({ dur: 1.4, f0: f, wave: 'sawtooth', peak: 0.05, attack: 0.15, lp: 2200, vib: 5, vibRate: 5 }));
   [2093, 2637, 3136, 4186].forEach((f, i) => s.bell({ t: 0.1 + i * 0.07, f, dur: 0.8, peak: 0.08, ratios: [1, 2], decays: [1, 0.4] }));
@@ -1312,6 +1319,10 @@ const Sound = {
   pickup(item) {
     if (item && item.kind === 'ammo') {
       this.play('pickupAmmo');
+      return;
+    }
+    if (item && item.kind === 'revive') {
+      this.play('pickupRevive');
       return;
     }
     const tier = item && item.tier !== undefined ? item.tier : 0;

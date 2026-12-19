@@ -211,6 +211,8 @@ class Character {
     if (this.charging) multiplier *= 0.7;
     const wet = hazardAt(world.map, this.x, this.y) === 'water';
     if (wet) multiplier *= HAZARDS.water.slow;
+    // Scouts run faster, Tanks a little slower (CHARACTERS in config.js).
+    multiplier *= trait(this, 'speed');
     const speed = CONFIG.moveSpeed * multiplier;
     const pushing = dirX !== 0 || dirY !== 0;
     const k = Math.min(1, dt * (pushing ? CONFIG.acceleration : CONFIG.friction));
@@ -351,7 +353,9 @@ class Character {
     this.cancelHeal();
     this.charge = 0;
     this.charging = false;
-    this.reloadTimer = stats.reload;
+    // Engineers reload slower, Brawlers reload shotguns faster.
+    this.reloadTotal = stats.reload * reloadTrait(this, item.weaponId);
+    this.reloadTimer = this.reloadTotal;
     this.reloadCue = 0;
     return true;
   }
@@ -369,16 +373,17 @@ class Character {
   reloadProgress() {
     const item = this.inventory.current();
     if (!item || !this.isReloading()) return 0;
-    return 1 - this.reloadTimer / getWeaponStats(item.weaponId, item.tier).reload;
+    return clamp(1 - this.reloadTimer / (this.reloadTotal || getWeaponStats(item.weaponId, item.tier).reload), 0, 1);
   }
 
   startHeal(id) {
     if (!id || this.healing || this.downed || this.inventory.consumables[id] <= 0) return false;
     const info = CONSUMABLES[id];
     const value = info.stat === 'health' ? this.health : this.shield;
-    if (value >= info.cap) return false;
+    if (value >= healCapOf(this, info)) return false;
     this.reloadTimer = 0;
-    this.healing = { id, time: 0, total: info.useTime };
+    // Medics heal faster.
+    this.healing = { id, time: 0, total: info.useTime * trait(this, 'healTime') };
     Sound.play(info.stat === 'health' ? 'healStart' : 'shieldStart', this.x, this.y);
     return true;
   }
@@ -396,14 +401,14 @@ class Character {
     let stop = null;
     if (o.chest.opened) stop = '';
     else if (this.lastHurt > o.start) stop = 'Opening interrupted';
-    else if (dist(this.x, this.y, o.chest.x, o.chest.y) > CONFIG.pickupRange + 30) stop = 'Opening cancelled';
+    else if (dist(this.x, this.y, o.chest.x, o.chest.y) > CONFIG.pickupRange * trait(this, 'reach') + 30) stop = 'Opening cancelled';
     if (stop !== null) {
       this.opening = null;
       if (stop && this.isPlayer) world.toast(stop, '#ff8a8a');
       return;
     }
     o.time += dt;
-    if (o.time >= ULTIMATE_DROP.openTime) {
+    if (o.time >= openTimeOf(this)) {
       this.opening = null;
       if (this.isPlayer) world.trackChest('ultimate');
       openChest(world, o.chest);
@@ -421,8 +426,9 @@ class Character {
     if (this.inventory.consumables[id] <= 0) return;
     this.inventory.consumables[id]--;
     const isHealth = info.stat === 'health';
-    if (isHealth) this.health = Math.max(this.health, Math.min(info.cap, this.health + info.amount));
-    else this.shield = Math.max(this.shield, Math.min(info.cap, this.shield + info.amount));
+    const cap = healCapOf(this, info);
+    if (isHealth) this.health = Math.max(this.health, Math.min(cap, this.health + info.amount));
+    else this.shield = Math.max(this.shield, Math.min(cap, this.shield + info.amount));
     const color = isHealth ? '#7ee081' : '#7cc4ff';
     if (this.isPlayer && world.trackProgress) world.trackProgress('heal');
     world.effects.sparkle(this.x, this.y, [color, '#ffffff'], 12);
@@ -460,9 +466,12 @@ function findInteractable(world, ch) {
   const range = CONFIG.pickupRange;
   let best = null;
   let bestD = range * range;
+  // Engineers reach chests and loot boxes from a bit farther away. Their distance is scaled down
+  // so a chest at the edge of their reach still competes fairly with nearby items.
+  const reach = trait(ch, 'reach');
   for (const chest of world.chests) {
     if (chest.opened) continue;
-    const d = distSq(ch.x, ch.y, chest.x, chest.y);
+    const d = distSq(ch.x, ch.y, chest.x, chest.y) / (reach * reach);
     if (d < bestD) {
       bestD = d;
       best = { type: 'chest', target: chest };
@@ -470,7 +479,7 @@ function findInteractable(world, ch) {
   }
   for (const box of world.lootBoxes) {
     if (world.time < box.born) continue;
-    const d = distSq(ch.x, ch.y, box.x, box.y);
+    const d = distSq(ch.x, ch.y, box.x, box.y) / (reach * reach);
     if (d < bestD) {
       bestD = d;
       best = { type: 'lootbox', target: box };
@@ -585,7 +594,7 @@ function updatePlayerControls(game, player, dt) {
   if (Input.wasPressed('KeyB') && player.startEmote(player.cosmetics && player.cosmetics.emote, game.time)) Sound.play('emote');
   if (Input.wasPressed('KeyX')) dropCurrentWeapon(game, player);
   if (Input.wasPressed('KeyF')) {
-    const id = player.inventory.bestHeal(player.health, player.shield);
+    const id = player.inventory.bestHeal(player.health, player.shield, player);
     if (!id) game.toast('Nothing to heal with', '#ff8a8a');
     else player.startHeal(id);
   }

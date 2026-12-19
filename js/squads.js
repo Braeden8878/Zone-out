@@ -126,9 +126,16 @@ function botReadyToJump(world, ch, flight) {
 // ---- Knockdowns and revives ----
 
 // Someone can only be knocked down (instead of eliminated) while a teammate is still standing.
+// A Self Revive Kit lets anyone be knocked down instead, in any mode.
 function canKnockDown(world, ch) {
-  if (!isTeamMode(world) || ch.downed) return false;
+  if (ch.downed) return false;
+  if (hasSelfRevive(ch)) return true;
+  if (!isTeamMode(world)) return false;
   return teammatesOf(world, ch).some(isStanding);
+}
+
+function hasSelfRevive(ch) {
+  return !!(ch.inventory && ch.inventory.selfRevives > 0);
 }
 
 function knockDown(world, ch, attacker, source) {
@@ -142,6 +149,8 @@ function knockDown(world, ch, attacker, source) {
   ch.aimingThrow = false;
   ch.burstLeft = 0;
   ch.revive = null;
+  ch.selfRevive = null;
+  ch.selfReviveWait = SELF_REVIVE.delay;
   ch.squash = 1;
   ch.emote = null;
   world.effects.burst(ch.x, ch.y, { count: 14, speed: [60, 200], life: [0.3, 0.6], size: [3, 6], colors: [ch.color, '#ffffff'], drag: 4 });
@@ -150,26 +159,61 @@ function knockDown(world, ch, attacker, source) {
     killer: attacker && attacker !== ch ? attacker.name : null, victim: ch.name, verb: 'KNOCKED',
   });
   if (mine) Sound.play('knocked', ch === world.player ? undefined : ch.x, ch === world.player ? undefined : ch.y);
-  if (ch === world.player) world.showBanner('Knocked down!', '#ff6b6b', 'Crawl to safety. A teammate can revive you before you bleed out.');
+  if (ch === world.player) {
+    world.showBanner('Knocked down!', '#ff6b6b', hasSelfRevive(ch)
+      ? `You have a ${SELF_REVIVE.name}: hold E in ${SELF_REVIVE.delay} seconds to get back up.`
+      : 'Crawl to safety. A teammate can revive you before you bleed out.');
+  }
   else if (ch.team === world.player.team) world.toast(`${ch.name} is down! Hold E next to them to revive.`, '#ff8a8a');
   if (ch.brain) ch.brain.thinkTimer = 0;
+  // Knocked down by the last of a team only thanks to a Self Revive Kit: teammates already down
+  // with no kit of their own have nobody left to get them up.
+  if (isTeamMode(world) && !teamMembers(world, ch.team).some(isStanding)) {
+    for (const m of teamMembers(world, ch.team)) {
+      if (m !== ch && m.alive && m.downed && !hasSelfRevive(m)) eliminate(world, m, m.downed.by, m.downed.source || 'Bled out');
+    }
+  }
 }
 
 // One frame of someone holding E next to a downed teammate.
 function reviveTick(world, reviver, downed, dt) {
   if (!downed.downed || !downed.alive || !isStanding(reviver)) return false;
   if (dist(reviver.x, reviver.y, downed.x, downed.y) > SQUADS.reviveRange + downed.radius) return false;
-  if (!downed.revive || downed.revive.by !== reviver) downed.revive = { by: reviver, progress: 0, last: world.time };
+  // Medics revive faster (CHARACTERS in config.js).
+  const total = SQUADS.reviveTime * trait(reviver, 'reviveTime');
+  if (!downed.revive || downed.revive.by !== reviver) downed.revive = { by: reviver, progress: 0, last: world.time, total };
   downed.revive.progress += dt;
   downed.revive.last = world.time;
+  downed.selfRevive = null;
   reviver.healing = null;
-  if (downed.revive.progress >= SQUADS.reviveTime) finishRevive(world, downed, reviver);
+  if (downed.revive.progress >= total) finishRevive(world, downed, reviver);
+  return true;
+}
+
+// One frame of a downed character holding E with a Self Revive Kit. Damage restarts it.
+function selfReviveReady(world, ch) {
+  return !!(ch.alive && ch.downed && hasSelfRevive(ch) && !ch.revive && world.time - ch.downed.time >= SELF_REVIVE.delay);
+}
+
+function selfReviveTick(world, ch, dt) {
+  if (!selfReviveReady(world, ch)) return false;
+  const total = SELF_REVIVE.time * trait(ch, 'reviveTime');
+  const s = ch.selfRevive;
+  if (!s || ch.lastHurt > s.start) ch.selfRevive = { progress: 0, start: world.time, last: world.time, total };
+  ch.selfRevive.progress += dt;
+  ch.selfRevive.last = world.time;
+  if (ch.selfRevive.progress >= total) {
+    ch.inventory.selfRevives--;
+    finishRevive(world, ch, ch);
+    ch.health = SELF_REVIVE.health;
+  }
   return true;
 }
 
 function finishRevive(world, ch, reviver) {
   ch.downed = null;
   ch.revive = null;
+  ch.selfRevive = null;
   ch.health = SQUADS.reviveHealth;
   ch.shield = 0;
   ch.squash = 1;
@@ -177,7 +221,7 @@ function finishRevive(world, ch, reviver) {
   world.effects.ring(ch.x, ch.y, 70, '#7ee081', 0.4);
   if (ch.team === world.player.team) {
     Sound.play('revived');
-    world.toast(`${reviver.name} revived ${ch.name}`, SQUADS.myTeamColor);
+    world.toast(reviver === ch ? `${ch.name} revived ${ch === world.player ? 'yourself' : 'themselves'}` : `${reviver.name} revived ${ch.name}`, SQUADS.myTeamColor);
   }
   if (ch.brain) ch.brain.thinkTimer = 0;
 }
@@ -186,11 +230,13 @@ function finishRevive(world, ch, reviver) {
 function onSquadElimination(world, target) {
   target.downed = null;
   target.revive = null;
+  target.selfRevive = null;
   if (!isTeamMode(world)) return;
   const members = teamMembers(world, target.team);
+  // Nobody left to revive them: the downed go too, unless they can get themselves up.
   if (!members.some(isStanding)) {
     for (const m of members) {
-      if (m.alive && m.downed) eliminate(world, m, m.downed.by, m.downed.source || 'Bled out');
+      if (m.alive && m.downed && !hasSelfRevive(m)) eliminate(world, m, m.downed.by, m.downed.source || 'Bled out');
     }
   }
   if (!members.some(m => m.alive) && !world.teamPlacement.has(target.team)) {
@@ -327,6 +373,8 @@ function updateDownedBot(world, bot, dt) {
     updateTarget(world, bot, brain);
   }
   steer(world, bot, brain, point, dt);
+  // A Self Revive Kit: used once the enemy that dropped it isn't right there.
+  if (selfReviveReady(world, bot) && (!enemy || dist(bot.x, bot.y, enemy.x, enemy.y) > SELF_REVIVE.botSafeRange)) selfReviveTick(world, bot, dt);
 }
 
 // Your teammates call out enemies they spot with a ping, so you know where to look.
@@ -405,24 +453,31 @@ function updatePings(world) {
 
 // ---- The match loop hook ----
 
+// (Also runs in Solo, where only a Self Revive Kit can knock you down instead of out.)
 function updateSquads(world, dt) {
-  if (!isTeamMode(world)) return;
   for (const ch of world.characters) {
     if (!ch.alive || !ch.downed) continue;
-    // Bleeding out, a little slower while someone is reviving you.
-    const helped = ch.revive && world.time - ch.revive.last < 0.2;
-    ch.health -= SQUADS.bleedPerSecond * dt * (helped ? 0.5 : 1);
+    // Bleeding out, paused completely while a teammate is reviving you. Letting go of E, walking
+    // off or getting knocked down themselves clears the revive, and the bleeding picks up again.
     if (ch.revive && world.time - ch.revive.last > 0.25) ch.revive = null;
+    if (ch.selfRevive && world.time - ch.selfRevive.last > 0.25) ch.selfRevive = null;
+    if (!ch.revive) ch.health -= SQUADS.bleedPerSecond * dt;
+    // Whole seconds until a Self Revive Kit can be used (sent to online players, whose clock
+    // differs from the server's).
+    const wait = hasSelfRevive(ch) ? Math.max(0, Math.ceil(SELF_REVIVE.delay - (world.time - ch.downed.time))) : 0;
+    if (ch.selfReviveWait !== wait) ch.selfReviveWait = wait;
     if (ch.health <= 0) {
       ch.health = 0;
       eliminate(world, ch, ch.downed.by, ch.downed.source || 'Bled out');
     }
   }
-  updatePings(world);
+  if (isTeamMode(world)) updatePings(world);
 }
 
-// The player's part: hold E to revive, and ping with Q or the middle mouse button.
+// The player's part: hold E to revive (a teammate, or yourself with a kit), and ping with Q or
+// the middle mouse button.
 function squadPlayerControls(world, player, mouse, dt) {
+  if (player.downed && Input.isDown('KeyE')) selfReviveTick(world, player, dt);
   if (!isTeamMode(world)) return;
   if (Input.wasPressed('KeyQ') || Input.middlePressed) addPing(world, player, mouse.x, mouse.y);
   const mate = nearbyDownedMate(world, player);
@@ -475,7 +530,7 @@ function drawTeamLabels(ctx, world, ch) {
     ctx.strokeStyle = '#7ee081';
     ctx.lineWidth = 7;
     ctx.beginPath();
-    ctx.arc(ch.x, ch.y, ch.radius + 20, -Math.PI / 2, -Math.PI / 2 + TAU * (ch.revive.progress / SQUADS.reviveTime));
+    ctx.arc(ch.x, ch.y, ch.radius + 20, -Math.PI / 2, -Math.PI / 2 + TAU * clamp(ch.revive.progress / (ch.revive.total || SQUADS.reviveTime), 0, 1));
     ctx.stroke();
   }
   ctx.restore();
@@ -577,6 +632,34 @@ function drawSquadMap(ctx, game, x, y, size, detailed) {
   }
 }
 
+// Over anyone being revived (by a teammate or their own kit): a progress ring and a label, for
+// everyone to see.
+function drawReviveRing(ctx, world, ch) {
+  const up = ch.alive && ch.downed && (ch.revive || ch.selfRevive);
+  if (!up || !ch.isGrounded()) return;
+  const k = clamp(up.progress / (up.total || SQUADS.reviveTime), 0, 1);
+  // Above the name tag, so the two never overlap.
+  const x = ch.x;
+  const y = ch.y - ch.radius - 58;
+  circlePath(ctx, x, y, 15);
+  fillStroke(ctx, 'rgba(31, 29, 43, 0.8)', 3);
+  ctx.strokeStyle = 'rgba(126, 224, 129, 0.25)';
+  ctx.lineWidth = 6;
+  circlePath(ctx, x, y, 9.5);
+  ctx.stroke();
+  ctx.strokeStyle = '#7ee081';
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.arc(x, y, 9.5, -Math.PI / 2, -Math.PI / 2 + k * TAU);
+  ctx.stroke();
+  ctx.lineCap = 'butt';
+  // A little plus in the middle.
+  ctx.fillStyle = '#7ee081';
+  ctx.fillRect(x - 1.5, y - 5, 3, 10);
+  ctx.fillRect(x - 5, y - 1.5, 10, 3);
+  drawOutlinedText(ctx, ch.selfRevive ? 'Self reviving' : 'Being revived', x, y - 24, 13, '#7ee081', 'center', FONT_BODY);
+}
+
 // The team panel: each teammate's health and shield, or how long they have left when down.
 function drawTeamPanel(ctx, game, x, y) {
   if (!isTeamMode(game)) return 0;
@@ -587,18 +670,34 @@ function drawTeamPanel(ctx, game, x, y) {
   mates.forEach((m, i) => {
     const ry = y + 8 + i * rowH;
     const out = !m.alive;
-    label(ctx, m.name, x + 12, ry + 10, out ? '#8a8496' : SQUADS.myTeamColor, 'left', UI.size.small);
+    // Their character: a little portrait and its name after theirs.
+    const info = CHARACTERS[m.character];
+    let nx = x + 12;
+    if (info) {
+      ctx.save();
+      ctx.translate(x + 22, ry + 10);
+      if (out) ctx.globalAlpha = 0.45;
+      drawCharacterPortrait(ctx, m.character, 30, m.color);
+      ctx.restore();
+      nx = x + 38;
+    }
+    label(ctx, m.name, nx, ry + 10, out ? '#8a8496' : SQUADS.myTeamColor, 'left', UI.size.small);
+    if (info && !m.downed && !out) {
+      label(ctx, info.name.toUpperCase(), x + w - 12, ry + 10, info.color, 'right', UI.size.tiny);
+    }
     if (out) {
       label(ctx, 'OUT', x + w - 12, ry + 10, '#8a8496', 'right', UI.size.tiny);
       return;
     }
     if (m.downed) {
-      label(ctx, m.revive ? 'REVIVING' : 'DOWN', x + w - 12, ry + 10, m.revive ? '#7ee081' : '#ff6b6b', 'right', UI.size.tiny);
+      const up = m.revive || m.selfRevive;
+      label(ctx, up ? 'REVIVING' : 'DOWN', x + w - 12, ry + 10, up ? '#7ee081' : '#ff6b6b', 'right', UI.size.tiny);
       miniBar(ctx, x + 12, ry + 22, w - 24, 8, m.health / SQUADS.downedHealth, '#ff5a5f');
+      if (up) miniBar(ctx, x + 12, ry + 32, w - 24, 4, up.progress / (up.total || SQUADS.reviveTime), '#7ee081');
       return;
     }
-    miniBar(ctx, x + 12, ry + 20, w - 24, 6, m.shield / CONFIG.maxShield, UI.shield);
-    miniBar(ctx, x + 12, ry + 28, w - 24, 6, m.health / CONFIG.maxHealth, UI.health);
+    miniBar(ctx, x + 12, ry + 20, w - 24, 6, m.shield / maxShieldOf(m), UI.shield);
+    miniBar(ctx, x + 12, ry + 28, w - 24, 6, m.health / maxHealthOf(m), UI.health);
   });
   return 12 + mates.length * rowH;
 }
@@ -616,7 +715,6 @@ function miniBar(ctx, x, y, w, h, k, color) {
 
 // Your own knocked-down screen, and the revive prompt.
 function drawSquadOverlay(ctx, game, w, h) {
-  if (!isTeamMode(game)) return;
   const p = game.player;
   if (p.alive && p.downed) {
     const k = clamp(p.health / SQUADS.downedHealth, 0, 1);
@@ -627,12 +725,27 @@ function drawSquadOverlay(ctx, game, w, h) {
     ctx.fillRect(0, 0, w, h);
     const bw = 320;
     panel(ctx, w / 2 - bw / 2, h - 210, bw, 64, UI.panel, UI.radiusSmall);
-    label(ctx, p.revive ? `${p.revive.by.name} is reviving you...` : 'KNOCKED DOWN', w / 2, h - 192, p.revive ? '#7ee081' : '#ff6b6b', 'center', UI.size.body);
+    const up = p.revive || p.selfRevive;
+    const title = p.revive ? `Being revived by ${p.revive.by ? p.revive.by.name : 'a teammate'}...` : p.selfRevive ? 'Reviving yourself...' : 'KNOCKED DOWN';
+    label(ctx, title, w / 2, h - 192, up ? '#7ee081' : '#ff6b6b', 'center', UI.size.body);
     miniBar(ctx, w / 2 - bw / 2 + 16, h - 176, bw - 32, 10, k, '#ff5a5f');
-    if (p.revive) miniBar(ctx, w / 2 - bw / 2 + 16, h - 162, bw - 32, 8, p.revive.progress / SQUADS.reviveTime, '#7ee081');
-    else label(ctx, `Bleeding out in ${Math.ceil(p.health / SQUADS.bleedPerSecond)} s. Crawl toward a teammate.`, w / 2, h - 156, UI.muted, 'center', UI.size.tiny);
+    if (up) miniBar(ctx, w / 2 - bw / 2 + 16, h - 162, bw - 32, 8, up.progress / (up.total || SQUADS.reviveTime), '#7ee081');
+    if (p.revive) label(ctx, 'Bleeding paused while they revive you.', w / 2, h - 142, UI.muted, 'center', UI.size.tiny);
+    else if (!up) label(ctx, `Bleeding out in ${Math.ceil(p.health / SQUADS.bleedPerSecond)} s. ${isTeamMode(game) ? 'Crawl toward a teammate.' : 'Crawl to safety.'}`, w / 2, h - 156, UI.muted, 'center', UI.size.tiny);
+    // The Self Revive Kit prompt.
+    if (hasSelfRevive(p) && !p.revive && game.state === 'playing') {
+      const wait = p.selfReviveWait || 0;
+      const text = wait > 0 ? `Self Revive ready in ${Math.ceil(wait)} s` : p.selfRevive ? 'Keep holding E...' : 'Hold E to revive yourself';
+      ctx.font = `800 17px ${FONT_BODY}`;
+      const width = ctx.measureText(text).width + 62;
+      const y = h - 262;
+      panel(ctx, w / 2 - width / 2, y, width, 40, PANEL_FILL, 10);
+      keyCap(ctx, w / 2 - width / 2 + 6, y + 5, 'E');
+      label(ctx, text, w / 2 - width / 2 + 46, y + 21, wait > 0 ? UI.muted : tierColor(SELF_REVIVE.tier), 'left', 17);
+    }
     return;
   }
+  if (!isTeamMode(game)) return;
   const mate = game.reviveTarget;
   if (mate && p.alive && game.state === 'playing') {
     const text = mate.revive && mate.revive.by === p ? `Reviving ${mate.name}...` : `Hold E to revive ${mate.name}`;
@@ -642,7 +755,7 @@ function drawSquadOverlay(ctx, game, w, h) {
     panel(ctx, w / 2 - width / 2, y, width, 40, PANEL_FILL, 10);
     keyCap(ctx, w / 2 - width / 2 + 6, y + 5, 'E');
     label(ctx, text, w / 2 - width / 2 + 46, y + 21, '#7ee081', 'left', 17);
-    if (mate.revive && mate.revive.by === p) miniBar(ctx, w / 2 - width / 2 + 8, y + 44, width - 16, 6, mate.revive.progress / SQUADS.reviveTime, '#7ee081');
+    if (mate.revive && mate.revive.by === p) miniBar(ctx, w / 2 - width / 2 + 8, y + 44, width - 16, 6, mate.revive.progress / (mate.revive.total || SQUADS.reviveTime), '#7ee081');
   }
 }
 
