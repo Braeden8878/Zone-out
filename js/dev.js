@@ -223,8 +223,9 @@ function devQuick(world, ch, cmd) {
   } else if (cmd.op === 'stack') {
     for (const id of CONSUMABLE_ORDER) inv.consumables[id] = CONSUMABLES[id].stackMax;
     const t = inv.throwable;
-    if (t && t.throwId === 'frag') t.amount = THROWABLES.frag.stackMax;
-    else devGiveItem(world, target, createThrowableItem('frag', 4, THROWABLES.frag.stackMax));
+    const most = inv.throwMax('frag');
+    if (t && t.throwId === 'frag') t.amount = most;
+    else devGiveItem(world, target, createThrowableItem('frag', 4, most));
   }
   if (target !== ch) world.toast(`Done for ${target.name}`, '#7ee081');
   return true;

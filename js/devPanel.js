@@ -129,6 +129,7 @@ class DevPanel {
     const game = this.game;
     const panel = el('div', 'dev-panel');
     panel.append(el('h3', '', 'Dev Controls'), el('p', 'field-note dev-note', ''));
+    panel.append(this.profileControls());
     const toggles = [['god', 'God mode'], ['ammo', 'Infinite ammo'], ['speed', 'Speed boost'], ['radar', 'See everyone on the map']];
     for (const [op, text] of toggles) {
       const row = el('label', 'dev-row');
@@ -206,6 +207,76 @@ class DevPanel {
     this.updateNote();
     this.updateTargets();
     this.targetTimer = setInterval(() => this.updateTargets(), 1000);
+  }
+
+  // ---- Profile: your level and coins (saved on this computer; works in menus and in matches) ----
+
+  profileControls() {
+    const box = el('div', 'dev-profile');
+    this.profileInfo = el('p', 'field-note dev-profile-info', '');
+    const levelRow = el('div', 'dev-row dev-level');
+    const input = document.createElement('input');
+    input.type = 'number';
+    input.min = '1';
+    input.max = '200';
+    input.className = 'dev-level-input';
+    input.value = String(Progress.profile.level);
+    input.addEventListener('keydown', e => e.stopPropagation());
+    const set = el('button', 'btn btn-tiny btn-secondary', 'Set level');
+    set.type = 'button';
+    set.addEventListener('click', () => this.setLevel(input.value));
+    levelRow.append(el('span', '', 'Level'), input, set);
+    box.append(el('span', 'field-label', 'Profile'), this.profileInfo, levelRow);
+    const quick = el('div', 'dev-buttons');
+    // Every level that unlocks a character, for the demo.
+    for (const level of [...new Set(CHARACTER_ORDER.map(id => Progress.characterLevel(id)).filter(l => l > 1))]) {
+      const b = el('button', 'btn btn-tiny btn-secondary', `Lv ${level}`);
+      b.type = 'button';
+      b.addEventListener('click', () => {
+        input.value = String(level);
+        this.setLevel(level);
+      });
+      quick.append(b);
+    }
+    box.append(quick);
+    const coins = el('div', 'dev-buttons');
+    for (const amount of [1000, 5000, 25000]) {
+      const b = el('button', 'btn btn-tiny btn-secondary', `+${amount.toLocaleString()} coins`);
+      b.type = 'button';
+      b.addEventListener('click', () => {
+        Progress.devAddCoins(amount);
+        this.afterProfileChange();
+      });
+      coins.append(b);
+    }
+    box.append(coins);
+    this.levelInput = input;
+    this.updateProfileInfo();
+    return box;
+  }
+
+  setLevel(value) {
+    const ups = Progress.devSetLevel(value);
+    // Popups only for the levels that unlock a character to buy.
+    for (const up of ups) if (up.characters && up.characters.length) this.game.menus.queueLevelUp(up);
+    this.afterProfileChange();
+  }
+
+  afterProfileChange() {
+    const menus = this.game.menus;
+    this.updateProfileInfo();
+    if (this.levelInput) this.levelInput.value = String(Progress.profile.level);
+    menus.renderCharacters();
+    if (menus.current === 'shop') menus.renderShop();
+    if (menus.current === 'menu') menus.refreshMenu();
+    if (menus.current === 'pass') menus.renderPass();
+  }
+
+  updateProfileInfo() {
+    if (!this.profileInfo) return;
+    const p = Progress.profile;
+    const next = CHARACTER_ORDER.find(id => !Progress.ownsCharacter(id) && !Progress.levelReached(id));
+    this.profileInfo.textContent = `Level ${p.level}, ${p.coins.toLocaleString()} coins.${next ? ` Next character: ${CHARACTERS[next].name} at level ${Progress.characterLevel(next)}.` : ' Every character is unlockable.'}`;
   }
 
   // ---- Item spawner ----

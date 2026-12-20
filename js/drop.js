@@ -142,12 +142,15 @@ function glideStep(world, ch, dirX, dirY, dt, dive = false) {
   ch.diving = diving;
   const steer = diving ? DROP.diveSteer : 1;
   const k = Math.min(1, dt * (diving ? 2 : 3));
-  ch.vx += (dirX * DROP.glideSpeed * steer - ch.vx) * k;
-  ch.vy += (dirY * DROP.glideSpeed * steer - ch.vy) * k;
+  // A Jumper glides faster (so farther in the same time) and dives down quicker.
+  const jumper = hasAbility(ch, 'jumper') ? CHARACTER_ABILITIES.jumper : null;
+  const glide = DROP.glideSpeed * (jumper ? jumper.glideSpeed : 1);
+  ch.vx += (dirX * glide * steer - ch.vx) * k;
+  ch.vy += (dirY * glide * steer - ch.vy) * k;
   ch.x = clamp(ch.x + ch.vx * dt, 100, world.map.size - 100);
   ch.y = clamp(ch.y + ch.vy * dt, 100, world.map.size - 100);
   if (Math.hypot(dirX, dirY) > 0.1) ch.aim = Math.atan2(dirY, dirX);
-  ch.altitude -= (dt / DROP.glideTime) * (diving ? DROP.diveFall : 1);
+  ch.altitude -= (dt / DROP.glideTime) * (diving ? DROP.diveFall * (jumper ? jumper.diveFall : 1) : 1);
   if (ch.altitude <= 0) land(world, ch);
 }
 

@@ -1576,6 +1576,12 @@ p {
   padding: 6px 4px 8px;
 }
 
+/* All twelve characters show at once; the shop screen itself scrolls. */
+#shop-characters {
+  max-height: none;
+  overflow: visible;
+}
+
 .cosmetic-card {
   --rarity: #b7bcc6;
   position: relative;
@@ -2510,7 +2516,7 @@ p {
 .char-traits .trait-bad { color: #c0392b; font-weight: 800; }
 .char-traits .char-blurb { color: #6b5f7d; margin: 2px 0 0; }
 .char-traits .btn { margin-top: 6px; }
-.char-grid.compact { grid-template-columns: repeat(3, 1fr); }
+.char-grid.compact { grid-template-columns: repeat(4, 1fr); }
 .char-grid.compact .char-card { padding: 4px 2px 6px; }
 .char-traits.compact { font-size: 12px; padding: 6px 10px; }
 .char-traits.compact strong { font-size: var(--fs-md); }
@@ -2518,3 +2524,50 @@ p {
 .cosmetic-card .char-traits-mini .trait-good { color: #2e8b4a; display: block; }
 .cosmetic-card .char-traits-mini .trait-bad { color: #c0392b; display: block; }
 .mp-tag.mp-char { background: var(--accent, #fff); }
+
+/* ---- Premium characters, level locks and the unlock popup ---- */
+.char-card.premium { background: linear-gradient(180deg, #fff 55%, #efe7ff); }
+.char-card.premium.selected { background: var(--yellow); }
+.char-card.level-locked { background: #e4dccd; }
+.char-card.level-locked canvas { filter: none; opacity: 0.9; }
+.char-card.level-locked .char-name { color: #6b5f7d; }
+.char-card.focused { outline: 3px dashed var(--ink); outline-offset: 2px; }
+.char-card.buyable {
+  background: #fff8d6;
+  box-shadow: 0 4px 0 var(--ink), 0 0 0 3px #ffd23f, 0 0 16px 4px rgba(255, 210, 63, 0.75);
+  animation: char-ready-glow 1.6s ease-in-out infinite;
+}
+@keyframes char-ready-glow {
+  50% { box-shadow: 0 4px 0 var(--ink), 0 0 0 3px #ffd23f, 0 0 6px 1px rgba(255, 210, 63, 0.4); }
+}
+.char-card .char-ready { font-size: 10px; color: #b8860b; text-transform: uppercase; letter-spacing: 0.04em; }
+.char-level-bar {
+  display: block; width: 80%; height: 6px; margin-top: 3px;
+  background: #cfc4b2; border: 1.5px solid var(--ink); border-radius: 4px; overflow: hidden;
+}
+.char-level-fill { display: block; height: 100%; background: #7ee081; }
+.char-traits .trait-none { color: #6b5f7d; font-weight: 800; }
+.char-traits .char-requirement { margin-top: 6px; color: #4a4058; font-weight: 700; }
+.char-traits .char-requirement .char-level-bar { width: 100%; margin-top: 4px; }
+.char-premium-tag {
+  margin-left: 8px; padding: 1px 8px; font-family: var(--body); font-size: 11px; font-weight: 900;
+  color: #fff; background: #7b5cff; border: 2px solid var(--ink); border-radius: 10px; vertical-align: middle;
+}
+.cosmetic-card .char-traits-mini .trait-none { color: #6b5f7d; display: block; }
+.char-shop-card.level-locked { background: #ece3d2; }
+.char-shop-card .char-shop-level { font-size: 12px; font-weight: 900; color: #4a4058; }
+.char-shop-card .char-level-bar { width: 70%; margin: 2px auto 6px; }
+.char-shop-card.buyable { box-shadow: 0 0 0 3px #ffd23f, 0 0 18px 4px rgba(255, 210, 63, 0.7); }
+.cosmetic-badge.premium-badge { background: #7b5cff; color: #fff; }
+.levelup-unlock { display: flex; flex-direction: column; gap: 8px; margin: 6px 0 10px; }
+.levelup-char {
+  display: flex; align-items: center; gap: 12px; text-align: left;
+  padding: 8px 12px; background: #fff; border: var(--outline) solid var(--ink); border-radius: var(--radius);
+  box-shadow: 0 4px 0 var(--accent);
+}
+.levelup-char-text { display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-sm); }
+.levelup-char-text strong { font-family: var(--display); font-weight: 400; font-size: var(--fs-lg); }
+.levelup-char-price { font-weight: 800; color: #6b5f7d; }
+.dev-profile { border-bottom: 2px solid rgba(255, 255, 255, 0.15); padding-bottom: 8px; margin-bottom: 8px; }
+.dev-profile .dev-level { display: flex; align-items: center; gap: 8px; }
+.dev-level-input { width: 64px; padding: 3px 6px; border-radius: 6px; border: 2px solid var(--ink); font-weight: 800; }

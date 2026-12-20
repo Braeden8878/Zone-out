@@ -77,6 +77,7 @@ function drawHud(ctx, game, width, height) {
     drawDropHud(ctx, game, w, h);
   } else if (player.alive) {
     drawVitals(ctx, game, w / 2 - 182, h - 136);
+    drawAbilityChip(ctx, game, w / 2 - 192, h - 128);
     drawHotbar(ctx, game, player, w / 2 - 257, h - 88);
     drawConsumables(ctx, player, w - 250, h - 76);
     drawPrompt(ctx, game, w / 2, h - 176);
@@ -576,6 +577,27 @@ function drawVitals(ctx, game, x, y) {
   bar(ctx, x + 8, y + 7, width - 16, 11, hud.shield / maxShieldOf(player), hud.shieldTrail / maxShieldOf(player), UI.shield, String(Math.ceil(player.shield)));
   const low = player.health < 30 ? 0.5 + Math.sin(game.time * 8) * 0.5 : 0;
   bar(ctx, x + 8, y + 22, width - 16, 13, hud.health / maxHealthOf(player), hud.healthTrail / maxHealthOf(player), low > 0.5 ? '#ff6b6b' : UI.health, String(Math.ceil(player.health)));
+}
+
+// What your character's ability is doing right now, in a chip left of the health bars.
+function abilityStatus(player) {
+  if (player.commandBoost) return { text: player.character === 'commander' ? 'Commanding' : 'Commander boost', color: CHARACTERS.commander.color };
+  if (player.ghostFade >= 1) return { text: 'Faded', color: CHARACTERS.ghost.color };
+  if (player.regenerating) return { text: 'Regenerating', color: CHARACTERS.survivor.color };
+  if (player.stormGrace > 0) return { text: `Storm grace ${player.stormGrace}s`, color: CHARACTERS.jumper.color };
+  return null;
+}
+
+function drawAbilityChip(ctx, game, right, y) {
+  const status = abilityStatus(game.player);
+  if (!status) return;
+  ctx.font = `900 ${UI.size.small}px ${FONT_BODY}`;
+  const w = ctx.measureText(status.text).width + 26;
+  panel(ctx, right - w, y, w, 26, UI.panel, 13);
+  ctx.fillStyle = status.color;
+  circlePath(ctx, right - w + 12, y + 13, 4.5);
+  ctx.fill();
+  label(ctx, status.text, right - w + 21, y + 13, '#ffffff', 'left', UI.size.small);
 }
 
 // A rounded bar that eases to its value; recent damage shows as a pale chunk that drains away.

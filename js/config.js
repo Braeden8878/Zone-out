@@ -588,7 +588,14 @@ const DIFFICULTIES = {
 //   chestSight  how far away chest rarity tags show up
 //   precisionSpread / closeSpread   spread with precision guns / SMGs and shotguns (CHARACTER_GROUPS)
 //   precisionView                   camera zoom while holding a precision gun (lower = wider view)
-// price 0 is free; the rest are bought once with coins in the shop. color is the outfit's accent.
+//   blastDamage / blastRadius       damage and size of your grenades and explosions
+//   stepHearing                     how far away enemy footsteps show at the screen edge
+//   pingTime                        how long your pings last
+// price 0 is free; the rest are bought once with coins in the shop, once you reach `level`.
+// color is the outfit's accent. The six premium characters (premium: true) also have an
+// `ability` (its numbers are in CHARACTER_ABILITIES below) and a small `bonus` stat on top, and
+// smaller weaknesses or none: the higher the level they need, the stronger they are. Fair Traits
+// (a match setting) turns every trait, ability and bonus off; characters keep their looks.
 const CHARACTERS = {
   scout: {
     name: 'Scout', color: '#2ec4b6', price: 0,
@@ -603,32 +610,105 @@ const CHARACTERS = {
     traits: { maxShield: 1.2, speed: 0.92 },
   },
   medic: {
-    name: 'Medic', color: '#ff5d73', price: 900,
+    level: 3, name: 'Medic', color: '#ff5d73', price: 900,
     blurb: 'Field medic with a med bag. Keeps the squad standing.',
     strength: 'Heals and revives 20% faster', weakness: '10% less gun damage',
     traits: { healTime: 0.8, reviveTime: 0.8, damage: 0.9 },
   },
   engineer: {
-    name: 'Engineer', color: '#ffb703', price: 900,
+    level: 5, name: 'Engineer', color: '#ffb703', price: 900,
     blurb: 'Hard hat, tool belt and a wrench for every lock.',
     strength: 'Opens Ultimate Drops 25% faster, reaches chests and loot boxes from 20% farther, sees chest rarity 50% farther away',
     weakness: 'Reloads 12% slower',
     traits: { openTime: 0.75, reach: 1.2, chestSight: 1.5, reload: 1.12 },
   },
   marksman: {
-    name: 'Marksman', color: '#6a994e', price: 1200,
+    level: 7, name: 'Marksman', color: '#6a994e', price: 1200,
     blurb: 'Hooded sharpshooter with a scope eyepiece.',
     strength: '15% tighter aim and a wider view with snipers and rifles', weakness: '15% more spread with SMGs and shotguns',
     traits: { precisionSpread: 0.85, precisionView: 0.88, closeSpread: 1.15 },
   },
   brawler: {
-    name: 'Brawler', color: '#e85d04', price: 1200,
+    level: 8, name: 'Brawler', color: '#e85d04', price: 1200,
     blurb: 'Mohawk, hand wraps and a love of close fights.',
     strength: 'Melee hits 20% harder and shotguns reload 15% faster', weakness: 'Gun range 10% shorter',
     traits: { melee: 1.2, shotgunReload: 0.85, range: 0.9 },
   },
+  // ---- Premium characters: higher level, stronger kit ----
+  ghost: {
+    level: 10, premium: true, ability: 'ghost', name: 'Ghost', color: '#8e7dff', price: 2500,
+    blurb: 'A hooded drifter in a tattered cloak and a pale mask.',
+    strength: 'Fades to see-through after standing still for 2 seconds; bots only spot you up close',
+    bonus: 'Moves 4% faster',
+    weakness: '5% less max health (95)',
+    traits: { speed: 1.04, maxHealth: 0.95 },
+  },
+  trapper: {
+    level: 15, premium: true, ability: 'trapper', name: 'Trapper', color: '#a0703c', price: 3000,
+    blurb: 'Fur hat, rope coils and a sharp ear for the woods.',
+    strength: 'Silent footsteps, and enemy footsteps show on your screen edge from 70% farther away',
+    bonus: 'Heals 10% faster',
+    weakness: 'Reloads 5% slower',
+    traits: { stepHearing: 1.7, healTime: 0.9, reload: 1.05 },
+  },
+  demolitionist: {
+    level: 20, premium: true, ability: 'demolitionist', name: 'Demolitionist', color: '#e63946', price: 3500,
+    blurb: 'Ear defenders, a grenade bandolier and a bundle of dynamite.',
+    strength: 'Grenades and explosions deal 20% more damage with a 20% bigger blast; carries 2 extra grenades',
+    bonus: '+10 max health (110)',
+    weakness: 'Moves 3% slower',
+    traits: { blastDamage: 1.2, blastRadius: 1.2, maxHealth: 1.1, speed: 0.97 },
+  },
+  survivor: {
+    level: 25, premium: true, ability: 'survivor', name: 'Survivor', color: '#52b788', price: 4000,
+    blurb: 'Bandaged and patched up, with a bedroll and a canteen.',
+    strength: 'Regenerates 4 health a second after 5 seconds out of combat',
+    bonus: '+10 max shield (110)',
+    weakness: 'None',
+    traits: { maxShield: 1.1 },
+  },
+  jumper: {
+    level: 30, premium: true, ability: 'jumper', name: 'Jumper', color: '#3fc1ff', price: 5000,
+    blurb: 'Leather aviator cap with a wing badge, and a wingsuit.',
+    strength: 'Glides 30% farther and dives 40% faster in the drop; no storm damage for the first 5 seconds outside the zone',
+    bonus: 'Moves 5% faster',
+    weakness: 'None',
+    traits: { speed: 1.05 },
+  },
+  commander: {
+    level: 40, premium: true, ability: 'commander', name: 'Commander', color: '#3a5ccc', price: 6500,
+    blurb: 'Peaked cap, gold epaulettes and a red cape. Leads from the front.',
+    strength: 'You and teammates near you reload 20% faster and revive 30% faster; your pings last 75% longer',
+    bonus: '+10 max health (110)',
+    weakness: 'None',
+    traits: { maxHealth: 1.1, pingTime: 1.75 },
+  },
 };
-const CHARACTER_ORDER = ['scout', 'tank', 'medic', 'engineer', 'marksman', 'brawler'];
+// The note shown under the Fair Traits switch.
+const FAIR_TRAITS_NOTE = {
+  on: 'Every character keeps its look, but all traits, abilities and bonus stats are off. Pure skill.',
+  off: 'Each character plays with its own strengths, weaknesses and abilities.',
+};
+const CHARACTER_ORDER = ['scout', 'tank', 'medic', 'engineer', 'marksman', 'brawler', 'ghost', 'trapper', 'demolitionist', 'survivor', 'jumper', 'commander'];
+// The premium abilities. None makes anyone untouchable: a Ghost is still visible (just faint) and
+// shows up the moment it moves, shoots or gets hit; regeneration stops in any fight; the storm
+// grace runs out and only comes back after time spent inside the zone.
+const CHARACTER_ABILITIES = {
+  // Standing still (not moving, shooting or getting hurt) for `delay` seconds fades you over
+  // `fade` seconds. Enemies then see you at `enemyAlpha` (you see yourself at `selfAlpha`), and
+  // bots only spot you within `botSpot` of their usual sight range.
+  ghost: { delay: 2, fade: 0.6, enemyAlpha: 0.3, selfAlpha: 0.5, botSpot: 0.45, stillSpeed: 12 },
+  // Your own footsteps make no sound and no screen-edge marker for anyone else.
+  trapper: { silentSteps: true },
+  demolitionist: { extraThrowables: 2 },
+  // Out of combat = no damage dealt or taken for `delay` seconds.
+  survivor: { delay: 5, perSecond: 4 },
+  // Drop: glide speed and dive fall speed multipliers. Storm: `grace` seconds of no storm damage
+  // after leaving the zone, back once you have been inside for `recharge` seconds.
+  jumper: { glideSpeed: 1.3, diveFall: 1.4, grace: 5, recharge: 8 },
+  // Teammates (and you) within `range` reload and revive faster.
+  commander: { range: 500, reload: 0.8, reviveTime: 0.7 },
+};
 const DEFAULT_CHARACTER = 'scout';
 // Which guns count as precision (snipers and rifles) and close range (SMGs and shotguns).
 const CHARACTER_GROUPS = {
@@ -640,9 +720,9 @@ const CHARACTER_GROUPS = {
 const CHEST_TAG_RANGE = 320;
 // Characters bots pick by personality (weights).
 const BOT_CHARACTERS = {
-  rusher: { scout: 3, brawler: 3, tank: 1 },
-  camper: { marksman: 4, tank: 1, medic: 1 },
-  looter: { engineer: 4, medic: 2, scout: 1 },
+  rusher: { scout: 3, brawler: 3, tank: 1, demolitionist: 2, jumper: 1 },
+  camper: { marksman: 4, tank: 1, medic: 1, ghost: 2, trapper: 2 },
+  looter: { engineer: 4, medic: 2, scout: 1, survivor: 2, commander: 1 },
 };
 
 // The Self Revive Kit: a Legendary item. Knocked down while carrying one (even in Solo, or as the

@@ -37,7 +37,7 @@ const NET_SKIP_WORLD = new Set([
   'showBigMap', 'difficulty', 'noises', 'modifierAnnounced', 'endgameAnnounced', 'online', 'dev', 'devFlags',
   'updateFocus', 'createCharacters', 'checkMatchEnd', 'toast', 'showBanner', 'trackProgress', 'trackChest',
   'flushDamage', 'aiBudget', 'time', 'ended', 'endTimer', 'winnerTeam', 'withCtx', 'say', 'sayTo', 'updateFocus',
-  'announceLocation',
+  'announceLocation', 'abilityLog', 'trapperLogged',
 ]);
 
 // Fields of objects in a collection that are never sent: bot brains, and bookkeeping the
@@ -46,7 +46,7 @@ const NET_SKIP_FIELDS = {
   // Speed, lean and the walk cycle are worked out in the browser from how a character moves.
   characters: new Set(['brain', 'vx', 'vy', 'lean', 'walkPhase', 'stepCount', 'reloadCue', 'lastShotPressed', 'spinDownPlayed', 'burstTimer',
     'swingHitDone', 'kbx', 'kby', 'fireCooldown', 'switchTimer', 'slotChangeTime', 'triggerHeld', 'netId', 'net',
-    'input', 'humanId', 'aimDist', 'lastNoise',
+    'input', 'humanId', 'aimDist', 'lastNoise', 'ability', 'lastCombat', 'lastFire',
     // Dev cheats are nobody else's business, and the browser keeps its own hotbar animation.
     'devGod', 'devAmmo', 'devSpeed', 'netSlot', 'slotChangeTime']),
   bullets: new Set(['hitSet']),

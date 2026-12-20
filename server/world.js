@@ -14,7 +14,7 @@ function createServerMatch(opts) {
   const shared = [];
 
   game.server = true;
-  game.settings = { ...DEFAULT_SETTINGS, mode: opts.mode, boss: !!opts.boss, difficulty: opts.difficulty };
+  game.settings = { ...DEFAULT_SETTINGS, mode: opts.mode, boss: !!opts.boss, difficulty: opts.difficulty, fairTraits: !!opts.fair };
   game.best = { ...DEFAULT_BEST };
   game.humans = opts.players;
   game.forceMode = opts.mode;
@@ -128,7 +128,7 @@ function createServerMatch(opts) {
         const ch = new Character(h.name, 0, 0, h.color || SKINS[0].color, true, melee);
         ch.pattern = h.pattern || null;
         ch.cosmetics = h.cosmetics || {};
-        setCharacter(ch, h.character);
+        setCharacter(ch, h.character, this.fairTraits());
         ch.humanId = h.id;
         return ch;
       }
@@ -136,7 +136,7 @@ function createServerMatch(opts) {
       const ch = new Character(makeUsername(taken), 0, 0, color, false, this.theme.melee);
       ch.botType = types[i % types.length];
       ch.brain = createBrain(ch.botType, this.difficulty);
-      setCharacter(ch, botCharacter(ch.botType));
+      setCharacter(ch, botCharacter(ch.botType), this.fairTraits());
       const looks = randomBotLooks(ch.botType, color);
       ch.color = looks.color;
       ch.pattern = looks.pattern;

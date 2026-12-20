@@ -275,7 +275,7 @@ class OnlineClient {
         return true;
       case 'mp-set': {
         const key = button.dataset.key;
-        const value = key === 'boss' ? button.dataset.value === 'on' : button.dataset.value;
+        const value = key === 'boss' || key === 'fair' ? button.dataset.value === 'on' : button.dataset.value;
         this.send({ t: 'settings', [key]: value });
         return true;
       }
@@ -371,7 +371,8 @@ class OnlineClient {
     // Settings: the host changes them, everyone sees them.
     const s = lobby.settings;
     for (const seg of this.el('mp-settings').querySelectorAll('[data-action="mp-set"]')) {
-      const value = seg.dataset.key === 'boss' ? (s.boss ? 'on' : 'off') : s[seg.dataset.key];
+      const key = seg.dataset.key;
+      const value = key === 'boss' || key === 'fair' ? (s[key] ? 'on' : 'off') : s[key];
       seg.classList.toggle('selected', seg.dataset.value === value);
       seg.disabled = !host;
     }
@@ -384,6 +385,7 @@ class OnlineClient {
       `${mode.desc}`,
       `${DIFFICULTIES[s.difficulty].desc}`,
       s.boss ? BOSS.desc : null,
+      s.fair ? `Fair Traits: ${FAIR_TRAITS_NOTE.on}` : null,
       `Empty spots fill with bots: ${bots} players in all.`,
       host ? null : 'Only the host can change these.',
     ];

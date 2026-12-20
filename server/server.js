@@ -221,9 +221,9 @@ class MatchRunner {
         id: p.id, name: p.name, team: p.team, color: p.looks.color, pattern: p.looks.pattern,
         cosmetics: p.looks.cosmetics, melee: p.looks.melee, character: p.looks.character,
       })),
-      mode: s.mode, difficulty: s.difficulty, boss: s.boss, themeId: this.themeId, seed: this.seed,
+      mode: s.mode, difficulty: s.difficulty, boss: s.boss, fair: !!s.fair, themeId: this.themeId, seed: this.seed,
     });
-    console.log(`[${lobby.code}] match started: ${s.mode}, ${s.difficulty}${s.boss ? ', boss' : ''}, ${this.themeId}, ${this.players.length} players (${Date.now() - started} ms to set up)`);
+    console.log(`[${lobby.code}] match started: ${s.mode}, ${s.difficulty}${s.boss ? ', boss' : ''}${s.fair ? ', fair traits' : ''}, ${this.themeId}, ${this.players.length} players (${Date.now() - started} ms to set up)`);
     this.ended = false;
     this.endSent = false;
     this.running = true;
@@ -386,7 +386,7 @@ function onMessage(player, raw) {
       const code = newCode();
       const created = {
         code, hostId: player.id, players: [], match: null,
-        settings: { mode: 'solo', difficulty: 'normal', boss: false, map: 'random' },
+        settings: { mode: 'solo', difficulty: 'normal', boss: false, fair: false, map: 'random' },
       };
       lobbies.set(code, created);
       player.lobby = created;
@@ -435,6 +435,7 @@ function onMessage(player, raw) {
       if (MODES.includes(msg.mode)) s.mode = msg.mode;
       if (GAME.DIFFICULTIES[msg.difficulty]) s.difficulty = msg.difficulty;
       if (typeof msg.boss === 'boolean') s.boss = msg.boss;
+      if (typeof msg.fair === 'boolean') s.fair = msg.fair;
       if (msg.map === 'random' || GAME.MAP_THEMES[msg.map]) s.map = msg.map;
       fixTeams(lobby);
       broadcastLobby(lobby);

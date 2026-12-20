@@ -66,6 +66,7 @@ function ejectPoint(ch, info) {
 
 // Fires one shot (or one pellet volley). `charge` is the bow draw, 0..1.
 function fireWeapon(world, ch, item, charge = 1) {
+  ch.lastFire = world.time;
   const stats = getWeaponStats(item.weaponId, item.tier);
   const muzzle = muzzlePoint(ch);
   // Projectiles start from the body when the muzzle pokes through a wall or a closed door,
@@ -504,6 +505,12 @@ function burstHive(world, b, x, y) {
 // Explosions run at the start of the next frame, so barrels set each other off in a chain.
 // objectDamage multiplies the damage dealt to crates, walls and trees.
 function queueExplosion(world, x, y, radius, damage, attacker, source, objectDamage = 1.5) {
+  // A Demolitionist's explosions hit harder and wider.
+  if (attacker && attacker.character) {
+    radius *= trait(attacker, 'blastRadius');
+    damage *= trait(attacker, 'blastDamage');
+    if (hasAbility(attacker, 'demolitionist')) abilityEvent(world, attacker, `bigger blast (${Math.round(radius)} px, ${Math.round(damage)} dmg)`);
+  }
   world.explosions.push({ x, y, radius, damage, attacker, source, objectDamage });
 }
 
@@ -686,7 +693,7 @@ function drawThrowAim(ctx, ch, tx, ty, time, world = null) {
     ctx.stroke();
   }
   const info = THROWABLES[t.throwId];
-  const radius = t.throwId === 'frag' ? info.radius * (1 + t.tier * 0.06) : info.radius * (1 + t.tier * 0.05);
+  const radius = t.throwId === 'frag' ? info.radius * (1 + t.tier * 0.06) * trait(ch, 'blastRadius') : info.radius * (1 + t.tier * 0.05);
   ctx.setLineDash([10, 8]);
   ctx.strokeStyle = t.throwId === 'frag' ? 'rgba(255, 90, 80, 0.9)' : 'rgba(255, 255, 255, 0.9)';
   ctx.lineWidth = 3;

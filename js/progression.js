@@ -187,10 +187,31 @@ const Progress = {
     return true;
   },
 
+  // The level a character needs before it can be bought (1 = any level).
+  characterLevel(id) {
+    return (CHARACTERS[id] && CHARACTERS[id].level) || 1;
+  },
+
+  levelReached(id) {
+    return this.profile.level >= this.characterLevel(id);
+  },
+
+  // Not owned yet, level reached and enough coins: highlighted as ready to buy.
+  canBuyCharacter(id) {
+    const info = CHARACTERS[id];
+    return !!info && !!info.price && !this.ownsCharacter(id) && this.levelReached(id) && this.profile.coins >= info.price;
+  },
+
+  // Characters that become buyable exactly at this level.
+  charactersAtLevel(level) {
+    return CHARACTER_ORDER.filter(id => CHARACTERS[id].price && this.characterLevel(id) === level);
+  },
+
   buyCharacter(id) {
     const info = CHARACTERS[id];
     if (!info || !info.price) return { ok: false, reason: 'Not for sale' };
     if (this.ownsCharacter(id)) return { ok: false, reason: 'You already have that character' };
+    if (!this.levelReached(id)) return { ok: false, reason: `Reach level ${this.characterLevel(id)} to unlock ${info.name} (you are level ${this.profile.level})` };
     if (this.profile.coins < info.price) return { ok: false, reason: `You need ${info.price - this.profile.coins} more coins` };
     this.profile.coins -= info.price;
     this.profile.characters.push(id);
@@ -255,9 +276,34 @@ const Progress = {
       p.xp -= xpToNext(p.level);
       p.level++;
       this.addCoins(COIN_RULES.levelUp);
-      ups.push({ level: p.level, coins: COIN_RULES.levelUp, rewards: this.grantPassRewards() });
+      ups.push({ level: p.level, coins: COIN_RULES.levelUp, rewards: this.grantPassRewards(), characters: this.charactersAtLevel(p.level) });
     }
     return ups;
+  },
+
+  // Dev panel: jump to a level (the track rewards and coins for each level passed are given, like
+  // a real level up) and get back the list of level ups, for the popups.
+  devSetLevel(level) {
+    const p = this.profile;
+    const target = clamp(Math.round(Number(level) || 1), 1, 200);
+    const ups = [];
+    if (target < p.level) {
+      p.level = target;
+      p.xp = 0;
+    }
+    while (p.level < target) {
+      p.level++;
+      this.addCoins(COIN_RULES.levelUp);
+      ups.push({ level: p.level, coins: COIN_RULES.levelUp, rewards: this.grantPassRewards(), characters: this.charactersAtLevel(p.level) });
+    }
+    p.xp = 0;
+    this.save();
+    return ups;
+  },
+
+  devAddCoins(amount) {
+    this.profile.coins = Math.max(0, this.profile.coins + Math.round(Number(amount) || 0));
+    this.save();
   },
 
   // Gives every track reward at or below the current level that has not been given yet.

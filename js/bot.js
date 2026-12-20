@@ -115,6 +115,8 @@ function canSee(world, viewer, target, range) {
   if (d2 > range * range) return false;
   if (d2 > 90 * 90 && (inSmoke(world, target.x, target.y) || smokeBlocks(world, viewer.x, viewer.y, target.x, target.y))) return false;
   const revealed = target.revealedUntil > world.time;
+  // A faded Ghost is only spotted up close.
+  if (!revealed && target.ghostFade >= 0.5 && d2 > (range * CHARACTER_ABILITIES.ghost.botSpot) ** 2) return false;
   if (!revealed && d2 > 140 * 140 && isInBush(world.map, target.x, target.y)) return false;
   const room = buildingAt(world.map, target.x, target.y);
   if (!revealed && room && d2 > 240 * 240 && buildingAt(world.map, viewer.x, viewer.y) !== room) return false;
@@ -479,7 +481,7 @@ function itemValue(bot, item) {
   if (item.kind === 'throwable') {
     const t = inv.throwable;
     if (!t) return 2;
-    return t.throwId === item.throwId && t.tier === item.tier && t.amount < THROWABLES[t.throwId].stackMax ? 1.2 : 0;
+    return t.throwId === item.throwId && t.tier === item.tier && t.amount < inv.throwMax(t.throwId) ? 1.2 : 0;
   }
   if (item.kind === 'consumable') return inv.consumables[item.id] < CONSUMABLES[item.id].stackMax ? 1.5 : 0;
   if (item.kind === 'revive') return inv.selfRevives > 0 ? 0 : 4;

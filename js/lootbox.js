@@ -137,7 +137,7 @@ function takeBestFromBox(world, ch, box) {
   const throwables = box.items.filter(i => i.kind === 'throwable').sort((a, b) => b.tier - a.tier);
   for (const item of throwables) {
     const t = inv.throwable;
-    const stacks = t && t.throwId === item.throwId && t.tier === item.tier && t.amount < THROWABLES[t.throwId].stackMax;
+    const stacks = t && t.throwId === item.throwId && t.tier === item.tier && t.amount < ch.inventory.throwMax(t.throwId);
     if (!t || stacks || item.tier > t.tier) {
       takeFromBox(world, ch, box, item);
       count++;

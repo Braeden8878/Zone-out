@@ -8,11 +8,19 @@ function characterInfo(ch) {
   return (ch && CHARACTERS[ch.character]) || null;
 }
 
-// One trait multiplier for a character (1 when it has none, or no character at all).
+// One trait multiplier for a character (1 when it has none, no character at all, or the match
+// has Fair Traits on: then every character keeps its look but plays the same).
 function trait(ch, key) {
+  if (!ch || ch.traitsOff) return 1;
   const info = characterInfo(ch);
   const v = info && info.traits[key];
   return typeof v === 'number' && Number.isFinite(v) ? v : 1;
+}
+
+// A premium character's ability (also off with Fair Traits).
+function hasAbility(ch, id) {
+  const info = characterInfo(ch);
+  return !!info && info.ability === id && !ch.traitsOff;
 }
 
 function maxHealthOf(ch) {
@@ -48,9 +56,23 @@ function spreadTrait(ch, weaponId) {
   return 1;
 }
 
+// A Commander's boost (set every tick by updateAbilities) speeds up reloads near them.
 function reloadTrait(ch, weaponId) {
   const shotgun = CHARACTER_GROUPS.shotgun.includes(publicWeaponId(weaponId));
-  return trait(ch, 'reload') * (shotgun ? trait(ch, 'shotgunReload') : 1);
+  const boost = ch && ch.commandBoost ? CHARACTER_ABILITIES.commander.reload : 1;
+  return trait(ch, 'reload') * (shotgun ? trait(ch, 'shotgunReload') : 1) * boost;
+}
+
+// How long a revive takes for this reviver (Medic trait, Commander boost).
+function reviveTimeOf(reviver) {
+  const boost = reviver && reviver.commandBoost ? CHARACTER_ABILITIES.commander.reviveTime : 1;
+  return SQUADS.reviveTime * trait(reviver, 'reviveTime') * boost;
+}
+
+// How many of a throwable fit (the Demolitionist carries extra).
+function throwableCap(ch, throwId) {
+  const extra = hasAbility(ch, 'demolitionist') ? CHARACTER_ABILITIES.demolitionist.extraThrowables : 0;
+  return THROWABLES[throwId].stackMax + extra;
 }
 
 function cleanCharacterId(id) {
@@ -58,10 +80,13 @@ function cleanCharacterId(id) {
 }
 
 // Gives a character its playable character and starts it at that character's full health.
-function setCharacter(ch, id) {
+// `fair` (Fair Traits) keeps the look but turns every trait and ability off.
+function setCharacter(ch, id, fair = false) {
   ch.character = cleanCharacterId(id);
+  ch.traitsOff = !!fair;
   ch.health = maxHealthOf(ch);
   ch.shield = Math.min(ch.shield, maxShieldOf(ch));
+  if (ch.inventory) ch.inventory.throwCap = hasAbility(ch, 'demolitionist') ? CHARACTER_ABILITIES.demolitionist.extraThrowables : 0;
 }
 
 // Bots pick a character that fits their personality.
@@ -74,11 +99,113 @@ function botCharacter(botType) {
 
 // A short summary of every trait value, for logs and tests.
 function characterTraitLog(ch) {
-  const out = { character: ch.character, maxHealth: maxHealthOf(ch), maxShield: maxShieldOf(ch) };
-  for (const key of ['speed', 'healTime', 'reviveTime', 'damage', 'melee', 'reload', 'shotgunReload', 'range', 'openTime', 'reach', 'chestSight', 'precisionSpread', 'closeSpread', 'precisionView']) {
+  const info = characterInfo(ch);
+  const out = { character: ch.character, fair: !!ch.traitsOff, ability: info && info.ability && !ch.traitsOff ? info.ability : null,
+    maxHealth: maxHealthOf(ch), maxShield: maxShieldOf(ch) };
+  for (const key of ['speed', 'healTime', 'reviveTime', 'damage', 'melee', 'reload', 'shotgunReload', 'range', 'openTime', 'reach',
+    'chestSight', 'precisionSpread', 'closeSpread', 'precisionView', 'blastDamage', 'blastRadius', 'stepHearing', 'pingTime']) {
     out[key] = trait(ch, key);
   }
+  if (ch.inventory && ch.inventory.throwCap) out.extraThrowables = ch.inventory.throwCap;
   return out;
+}
+
+// ---- Abilities (run every tick, in single player and on the server) ----
+
+// Ability events, for tests and the dev log: { time, name, ability, what }.
+function abilityEvent(world, ch, what) {
+  if (!world.abilityLog) world.abilityLog = [];
+  world.abilityLog.push({ time: Math.round(world.time * 10) / 10, name: ch.name, ability: ch.character, what });
+  if (world.abilityLog.length > 200) world.abilityLog.shift();
+}
+
+// Private bookkeeping per character (not sent over the network).
+function abilityState(ch) {
+  return ch.ability || (ch.ability = { still: 0, x: ch.x, y: ch.y, outside: 0, inside: 99, regen: false, faded: false });
+}
+
+function updateAbilities(world, dt) {
+  if (world.demo) return;
+  const commanders = world.characters.filter(c => c.alive && !c.downed && c.isGrounded() && hasAbility(c, 'commander'));
+  for (const ch of world.characters) {
+    if (!ch.alive) continue;
+    const st = abilityState(ch);
+    const grounded = ch.isGrounded();
+
+    // Commander: you and teammates in range get the boost.
+    let boost = false;
+    if (grounded && !ch.downed) {
+      const range = CHARACTER_ABILITIES.commander.range;
+      boost = commanders.some(c => (c === ch || (ch.team !== undefined && sameTeam(c, ch))) && distSq(c.x, c.y, ch.x, ch.y) < range * range);
+    }
+    if (boost !== !!ch.commandBoost) {
+      ch.commandBoost = boost;
+      if (boost && ch.character !== 'commander') abilityEvent(world, ch, 'commander boost on');
+    }
+
+    // Ghost: fade after standing still; anything active brings you back at once.
+    if (hasAbility(ch, 'ghost')) {
+      const g = CHARACTER_ABILITIES.ghost;
+      const moved = Math.hypot(ch.x - st.x, ch.y - st.y) > g.stillSpeed * dt + 0.5;
+      const busy = !grounded || ch.downed || moved || ch.healing || ch.reloadTimer > 0
+        || world.time - (ch.lastFire || -9) < 0.3 || world.time - (ch.lastHurt || -9) < 0.3;
+      st.still = busy ? 0 : st.still + dt;
+      const target = st.still >= g.delay ? 1 : 0;
+      // The exact fade stays private; the shared copy is rounded so it isn't resent every tick.
+      st.fade = target ? Math.min(1, (st.fade || 0) + dt / g.fade) : 0;
+      ch.ghostFade = Math.round(st.fade * 10) / 10;
+      if (ch.ghostFade >= 1 && !st.faded) abilityEvent(world, ch, 'faded');
+      if (ch.ghostFade === 0 && st.faded) abilityEvent(world, ch, 'visible again');
+      st.faded = ch.ghostFade >= 1;
+    } else if (ch.ghostFade) {
+      ch.ghostFade = 0;
+    }
+    st.x = ch.x;
+    st.y = ch.y;
+
+    // Survivor: health comes back out of combat.
+    if (hasAbility(ch, 'survivor')) {
+      const s = CHARACTER_ABILITIES.survivor;
+      const calm = world.time - Math.max(ch.lastCombat || -99, ch.lastHurt || -99) >= s.delay;
+      const regen = grounded && !ch.downed && calm && ch.health < maxHealthOf(ch);
+      if (regen) ch.health = Math.min(maxHealthOf(ch), ch.health + s.perSecond * dt);
+      if (regen !== st.regen) abilityEvent(world, ch, regen ? 'regenerating' : 'regen stopped');
+      st.regen = regen;
+      ch.regenerating = regen;
+    }
+
+    // Jumper: a few seconds of storm grace each time you leave the zone.
+    if (hasAbility(ch, 'jumper') && grounded && world.zone) {
+      const j = CHARACTER_ABILITIES.jumper;
+      if (world.zone.isInside(ch.x, ch.y)) {
+        st.inside += dt;
+        if (st.inside >= j.recharge) st.outside = 0;
+      } else {
+        if (st.outside === 0) abilityEvent(world, ch, 'storm grace started');
+        st.inside = 0;
+        st.outside += dt;
+        if (st.outside >= j.grace && st.outside - dt < j.grace) abilityEvent(world, ch, 'storm grace ran out');
+      }
+      const left = Math.max(0, Math.ceil(j.grace - st.outside));
+      ch.stormGrace = world.zone.isInside(ch.x, ch.y) ? 0 : left;
+    }
+  }
+}
+
+// True while a Jumper's storm grace protects them.
+function stormGraceActive(ch) {
+  if (!hasAbility(ch, 'jumper')) return false;
+  const st = abilityState(ch);
+  return st.outside < CHARACTER_ABILITIES.jumper.grace;
+}
+
+// How see-through a Ghost is drawn for whoever is watching (1 = solid).
+function ghostAlpha(world, ch) {
+  const f = ch.ghostFade || 0;
+  if (!f) return 1;
+  const g = CHARACTER_ABILITIES.ghost;
+  const mine = ch === world.focus || (world.focus && sameTeam(ch, world.focus));
+  return 1 - f * (1 - (mine ? g.selfAlpha : g.enemyAlpha));
 }
 
 // ---- Looks ----
@@ -91,6 +218,12 @@ const CHARACTER_LOOKS = {
   engineer: { gloves: '#f4a259', boots: '#7a4a24', belt: '#8a5a2b' },
   marksman: { gloves: '#3f5a36', boots: '#4a3b2a', hood: '#4f7a3a' },
   brawler: { gloves: '#f5f1e6', boots: '#3a2c2c', hair: '#e85d04' },
+  ghost: { gloves: '#3d3358', boots: '#2b2540', hood: '#40355e', mask: '#eef0f7' },
+  trapper: { gloves: '#7a5230', boots: '#5a3d22', fur: '#e8d5b5', hat: '#7a5230', rope: '#c9a66b' },
+  demolitionist: { gloves: '#2f2f35', boots: '#3a2a20', muffs: '#e63946' },
+  survivor: { gloves: '#d9c7a0', boots: '#4a3b2a', hair: '#3b2a20', roll: '#6b8f4e' },
+  jumper: { gloves: '#8b5a2b', boots: '#1f6f99', leather: '#8b5a2b', wing: '#3fc1ff' },
+  commander: { gloves: '#ffffff', boots: '#1b1f3a', cap: '#24346e', gold: '#ffd166', cape: '#c1121f' },
 };
 
 function gloveColor(ch) {
@@ -455,6 +588,478 @@ const CHARACTER_GEAR = {
       roundRectPath(ctx, -r * 0.16, -r * 0.07, r * 0.32, r * 0.14, 2);
       fillStroke(ctx, '#f3c98b', 1.8);
       ctx.restore();
+    },
+  },
+
+  // Ghost: a deep rounded hood, a tattered cloak that drifts behind and a pale cloth mask.
+  ghost: {
+    back(ctx, r, ch, time, moving) {
+      const hood = CHARACTER_LOOKS.ghost.hood;
+      const sway = swayOf(ch, time, moving, 3);
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.1, -r * 0.95);
+      ctx.quadraticCurveTo(-r * 1.1, -r * (1.15 - sway), -r * 1.35, -r * (0.7 - sway));
+      // Ragged hem: a zigzag down the back edge.
+      const teeth = 6;
+      for (let i = 0; i <= teeth; i++) {
+        const y = -0.7 + (1.4 * i) / teeth + sway;
+        ctx.lineTo(-r * (i % 2 ? 1.25 : 1.6 + Math.abs(sway) * 0.4), r * y);
+      }
+      ctx.quadraticCurveTo(-r * 1.1, r * (1.15 + sway), -r * 0.1, r * 0.95);
+      ctx.closePath();
+      fillStroke(ctx, shade(hood, 0.08), 3);
+      ctx.strokeStyle = 'rgba(142, 125, 255, 0.55)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.7, -r * 0.5);
+      ctx.lineTo(-r * 1.15, -r * 0.2 + r * sway);
+      ctx.moveTo(-r * 0.7, r * 0.45);
+      ctx.lineTo(-r * 1.15, r * 0.3 + r * sway);
+      ctx.stroke();
+    },
+    outfit(ctx, r) {
+      gearBand(ctx, r, CHARACTER_LOOKS.ghost.hood, 8, 1.45, 0.82);
+    },
+    head(ctx, r) {
+      const hood = CHARACTER_LOOKS.ghost.hood;
+      ctx.save();
+      circlePath(ctx, 0, 0, r - 1);
+      ctx.clip();
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, TAU);
+      ctx.ellipse(r * 0.46, 0, r * 0.5, r * 0.62, 0, 0, TAU, true);
+      ctx.fillStyle = hood;
+      ctx.fill('evenodd');
+      ctx.strokeStyle = CHARACTERS.ghost.color;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(r * 0.46, 0, r * 0.5, r * 0.62, 0, 0, TAU);
+      ctx.stroke();
+      ctx.restore();
+      // A soft highlight on the top of the hood.
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.18)';
+      ctx.beginPath();
+      ctx.ellipse(-r * 0.45, -r * 0.3, r * 0.35, r * 0.14, -0.4, 0, TAU);
+      ctx.fill();
+    },
+    face(ctx, r) {
+      // A pale cloth mask over the lower face, with a stitched seam.
+      ctx.save();
+      circlePath(ctx, 0, 0, r - 1.5);
+      ctx.clip();
+      ctx.beginPath();
+      ctx.moveTo(r * 0.62, -r * 0.62);
+      ctx.quadraticCurveTo(r * 0.48, 0, r * 0.62, r * 0.62);
+      ctx.lineTo(r * 1.1, r * 0.62);
+      ctx.lineTo(r * 1.1, -r * 0.62);
+      ctx.closePath();
+      fillStroke(ctx, CHARACTER_LOOKS.ghost.mask, 2.5);
+      ctx.strokeStyle = 'rgba(64, 53, 94, 0.6)';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.moveTo(r * 0.78, -r * 0.45);
+      ctx.lineTo(r * 0.78, r * 0.45);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    },
+  },
+
+  // Trapper: a fur hat with ear flaps, a rope bandolier, a coil of rope on the back and a steel
+  // trap at the hip.
+  trapper: {
+    back(ctx, r) {
+      const rope = CHARACTER_LOOKS.trapper.rope;
+      circlePath(ctx, -r * 0.95, r * 0.42, r * 0.36);
+      fillStroke(ctx, rope, 3);
+      ctx.strokeStyle = shade(rope, -0.3);
+      ctx.lineWidth = 2;
+      for (const k of [0.24, 0.12]) {
+        circlePath(ctx, -r * 0.95, r * 0.42, r * k);
+        ctx.stroke();
+      }
+    },
+    outfit(ctx, r) {
+      const rope = CHARACTER_LOOKS.trapper.rope;
+      ctx.save();
+      circlePath(ctx, 0, 0, r - 2);
+      ctx.clip();
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 8;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.85, r * 0.5);
+      ctx.lineTo(r * 0.2, -r * 0.95);
+      ctx.stroke();
+      ctx.strokeStyle = rope;
+      ctx.lineWidth = 5;
+      ctx.stroke();
+      // The rope's twist.
+      ctx.strokeStyle = shade(rope, -0.3);
+      ctx.lineWidth = 1.5;
+      for (let i = 1; i < 6; i++) {
+        const k = i / 6;
+        const x = lerp(-r * 0.85, r * 0.2, k);
+        const y = lerp(r * 0.5, -r * 0.95, k);
+        ctx.beginPath();
+        ctx.moveTo(x - 3, y - 1);
+        ctx.lineTo(x + 2, y + 3);
+        ctx.stroke();
+      }
+      ctx.restore();
+    },
+    head(ctx, r) {
+      const look = CHARACTER_LOOKS.trapper;
+      // Ear flaps first, under the hat.
+      for (const s of [-1, 1]) {
+        ctx.beginPath();
+        ctx.ellipse(-r * 0.15, s * r * 0.8, r * 0.34, r * 0.24, 0, 0, TAU);
+        fillStroke(ctx, look.fur, 2.5);
+      }
+      gearDome(ctx, r, look.hat, -r * 0.3, r * 0.62);
+      // The fur trim round the front of the hat: a bumpy band.
+      ctx.fillStyle = look.fur;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2;
+      for (let i = 0; i <= 6; i++) {
+        const a = -1.15 + (2.3 * i) / 6;
+        circlePath(ctx, -r * 0.3 + Math.cos(a) * r * 0.6, Math.sin(a) * r * 0.6, r * 0.15);
+        ctx.fill();
+        ctx.stroke();
+      }
+      for (let i = 0; i <= 6; i++) {
+        const a = -1.15 + (2.3 * i) / 6;
+        circlePath(ctx, -r * 0.3 + Math.cos(a) * r * 0.6, Math.sin(a) * r * 0.6, r * 0.12);
+        ctx.fill();
+      }
+    },
+    side(ctx, r) {
+      // A small steel trap hanging at the hip: a ring with teeth.
+      ctx.save();
+      ctx.translate(-r * 0.1, r * 1.02);
+      circlePath(ctx, 0, 0, r * 0.24);
+      fillStroke(ctx, '#aeb6c2', 2.5);
+      ctx.fillStyle = '#5c6470';
+      ctx.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * TAU;
+        ctx.moveTo(Math.cos(a) * r * 0.08, Math.sin(a) * r * 0.08);
+        ctx.lineTo(Math.cos(a + 0.2) * r * 0.2, Math.sin(a + 0.2) * r * 0.2);
+        ctx.lineTo(Math.cos(a + 0.4) * r * 0.08, Math.sin(a + 0.4) * r * 0.08);
+      }
+      ctx.fill();
+      ctx.restore();
+    },
+  },
+
+  // Demolitionist: red ear defenders, a grenade bandolier, soot smudges and a bundle of
+  // dynamite strapped to the back.
+  demolitionist: {
+    back(ctx, r, ch, time) {
+      for (const y of [-0.3, -0.02, 0.26]) {
+        roundRectPath(ctx, -r * 1.42, r * y - r * 0.12, r * 0.7, r * 0.26, r * 0.1);
+        fillStroke(ctx, '#d62828', 2.5);
+      }
+      ctx.fillStyle = INK;
+      ctx.fillRect(-r * 1.14, -r * 0.44, r * 0.12, r * 0.84);
+      // A fuse with a little spark.
+      ctx.strokeStyle = '#5a4630';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-r * 1.42, -r * 0.3);
+      ctx.quadraticCurveTo(-r * 1.7, -r * 0.45, -r * 1.62, -r * 0.7);
+      ctx.stroke();
+      ctx.fillStyle = Math.sin(time * 20) > 0 ? '#ffd166' : '#ff8c42';
+      circlePath(ctx, -r * 1.62, -r * 0.7, 2.6);
+      ctx.fill();
+    },
+    outfit(ctx, r) {
+      ctx.save();
+      circlePath(ctx, 0, 0, r - 2);
+      ctx.clip();
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 9;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.9, -r * 0.4);
+      ctx.lineTo(r * 0.2, r * 0.95);
+      ctx.stroke();
+      ctx.strokeStyle = '#4a4a52';
+      ctx.lineWidth = 6;
+      ctx.stroke();
+      ctx.restore();
+      // Three grenades along the strap.
+      for (const k of [0.22, 0.45, 0.68]) {
+        const x = lerp(-r * 0.9, r * 0.2, k);
+        const y = lerp(-r * 0.4, r * 0.95, k);
+        circlePath(ctx, x, y, r * 0.13);
+        fillStroke(ctx, '#6a994e', 2);
+      }
+    },
+    head(ctx, r) {
+      const muffs = CHARACTER_LOOKS.demolitionist.muffs;
+      // The headband over the top of the head, then the ear cups.
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.15, -r * 0.92);
+      ctx.quadraticCurveTo(-r * 0.4, 0, -r * 0.15, r * 0.92);
+      ctx.stroke();
+      ctx.strokeStyle = '#3a3a42';
+      ctx.lineWidth = 4;
+      ctx.stroke();
+      for (const s of [-1, 1]) {
+        ctx.beginPath();
+        ctx.ellipse(-r * 0.12, s * r * 0.92, r * 0.26, r * 0.2, 0, 0, TAU);
+        fillStroke(ctx, muffs, 2.5);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+        ctx.beginPath();
+        ctx.ellipse(-r * 0.18, s * r * 0.92 - r * 0.06, r * 0.1, r * 0.05, 0, 0, TAU);
+        ctx.fill();
+      }
+    },
+    face(ctx, r) {
+      // Soot smudges on the cheeks.
+      ctx.fillStyle = 'rgba(40, 36, 46, 0.45)';
+      for (const [x, y, w] of [[0.55, -0.55, 0.16], [0.68, 0.5, 0.12], [0.2, 0.62, 0.1]]) {
+        ctx.beginPath();
+        ctx.ellipse(r * x, r * y, r * w, r * w * 0.6, 0.5, 0, TAU);
+        ctx.fill();
+      }
+    },
+  },
+
+  // Survivor: messy hair under a bandage headband, a patched collar, a bedroll on the back and a
+  // canteen at the hip.
+  survivor: {
+    back(ctx, r, ch, time, moving) {
+      const roll = CHARACTER_LOOKS.survivor.roll;
+      roundRectPath(ctx, -r * 1.32, -r * 0.78, r * 0.5, r * 1.56, r * 0.24);
+      fillStroke(ctx, roll, 3);
+      ctx.strokeStyle = shade(roll, -0.3);
+      ctx.lineWidth = 2;
+      for (const y of [-0.45, 0, 0.45]) {
+        ctx.beginPath();
+        ctx.moveTo(-r * 1.3, r * y);
+        ctx.lineTo(-r * 0.84, r * y);
+        ctx.stroke();
+      }
+      // The headband's loose ends flutter behind.
+      const sway = swayOf(ch, time, moving, 7);
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.75, r * 0.1);
+      ctx.quadraticCurveTo(-r * 1.05, r * (0.25 + sway), -r * 1.25, r * (0.15 + sway * 2));
+      ctx.stroke();
+      ctx.strokeStyle = '#f3efe4';
+      ctx.lineWidth = 3.5;
+      ctx.stroke();
+    },
+    outfit(ctx, r) {
+      gearBand(ctx, r, shade(CHARACTERS.survivor.color, -0.15), 7, 1.3, 0.84);
+      // Two patches.
+      for (const [x, y, c] of [[-0.55, -0.62, '#d9a066'], [-0.3, 0.72, '#8ecae6']]) {
+        roundRectPath(ctx, r * x - 4, r * y - 4, 8, 8, 2);
+        fillStroke(ctx, c, 1.5);
+      }
+    },
+    head(ctx, r) {
+      const hair = CHARACTER_LOOKS.survivor.hair;
+      // Messy hair: jagged tufts sticking out over the back of the head.
+      ctx.beginPath();
+      const tufts = 11;
+      for (let i = 0; i <= tufts; i++) {
+        const a = Math.PI * 0.62 + (Math.PI * 0.76 * i) / tufts;
+        const rad = r * (i % 2 ? 0.98 : 0.66);
+        const x = Math.cos(a) * rad;
+        const y = Math.sin(a) * rad;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.quadraticCurveTo(-r * 0.15, 0, Math.cos(Math.PI * 0.62) * r * 0.66, Math.sin(Math.PI * 0.62) * r * 0.66);
+      ctx.closePath();
+      fillStroke(ctx, hair, 2.5);
+      // A bandage tied round the head: a ring near the edge with a red stain, knotted at the back.
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 6.5;
+      circlePath(ctx, 0, 0, r * 0.86);
+      ctx.stroke();
+      ctx.strokeStyle = '#f3efe4';
+      ctx.lineWidth = 3.5;
+      ctx.stroke();
+      ctx.strokeStyle = '#e05a6a';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.86, -1.15, -0.85);
+      ctx.stroke();
+      circlePath(ctx, -r * 0.9, r * 0.08, r * 0.14);
+      fillStroke(ctx, '#f3efe4', 2);
+    },
+    side(ctx, r) {
+      circlePath(ctx, r * 0.02, -r * 1.0, r * 0.22);
+      fillStroke(ctx, '#8a9a5b', 2.5);
+      ctx.fillStyle = '#5c4a32';
+      ctx.fillRect(r * 0.18, -r * 1.06, r * 0.1, r * 0.12);
+    },
+  },
+
+  // Jumper: a leather aviator cap with a stripe and a wing badge, a blue jumpsuit and wingsuit flaps.
+  jumper: {
+    back(ctx, r, ch, time, moving) {
+      const wing = CHARACTER_LOOKS.jumper.wing;
+      const flap = moving ? Math.sin(time * 10) * 0.05 : 0;
+      for (const s of [-1, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(r * 0.15, s * r * 0.82);
+        ctx.lineTo(-r * 0.45, s * r * (1.5 + flap));
+        ctx.lineTo(-r * 0.75, s * r * (1.32 + flap));
+        ctx.lineTo(-r * 1.0, s * r * (1.12 + flap));
+        ctx.lineTo(-r * 0.7, s * r * 0.55);
+        ctx.closePath();
+        fillStroke(ctx, s < 0 ? wing : shade(wing, -0.12), 2.5);
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.6)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(-r * 0.1, s * r * 0.95);
+        ctx.lineTo(-r * 0.55, s * r * (1.3 + flap));
+        ctx.stroke();
+      }
+    },
+    outfit(ctx, r) {
+      gearBand(ctx, r, CHARACTER_LOOKS.jumper.wing, 7, 1.4, 0.84);
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.84, Math.PI - 0.25, Math.PI + 0.25);
+      ctx.stroke();
+    },
+    head(ctx, r) {
+      const leather = CHARACTER_LOOKS.jumper.leather;
+      for (const s of [-1, 1]) {
+        ctx.beginPath();
+        ctx.ellipse(-r * 0.05, s * r * 0.78, r * 0.24, r * 0.2, 0, 0, TAU);
+        fillStroke(ctx, shade(leather, -0.1), 2.5);
+      }
+      gearDome(ctx, r, leather, -r * 0.26, r * 0.66);
+      // Seams on the cap.
+      ctx.strokeStyle = shade(leather, -0.35);
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.88, 0);
+      ctx.lineTo(r * 0.3, 0);
+      ctx.stroke();
+      // A white racing stripe and a gold wing badge on the front of the cap.
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.86, r * 0.12);
+      ctx.lineTo(r * 0.3, r * 0.12);
+      ctx.stroke();
+      ctx.save();
+      ctx.translate(r * 0.2, 0);
+      ctx.fillStyle = '#ffd166';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 1.5;
+      for (const s of [-1, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.quadraticCurveTo(-r * 0.08, s * r * 0.18, -r * 0.24, s * r * 0.3);
+        ctx.lineTo(-r * 0.12, s * r * 0.08);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+      circlePath(ctx, 0, 0, r * 0.08);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    },
+  },
+
+  // Commander: a peaked officer's cap with a gold star, gold epaulettes, a sash and a short red cape.
+  commander: {
+    back(ctx, r, ch, time, moving) {
+      const look = CHARACTER_LOOKS.commander;
+      const sway = swayOf(ch, time, moving, 4);
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.1, -r * 0.95);
+      ctx.quadraticCurveTo(-r * 1.0, -r * (1.05 - sway), -r * (1.3 + Math.abs(sway) * 0.3), -r * (0.5 - sway));
+      ctx.lineTo(-r * (1.3 + Math.abs(sway) * 0.3), r * (0.5 + sway));
+      ctx.quadraticCurveTo(-r * 1.0, r * (1.05 + sway), -r * 0.1, r * 0.95);
+      ctx.closePath();
+      fillStroke(ctx, look.cape, 3);
+      ctx.strokeStyle = look.gold;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-r * (1.22 + Math.abs(sway) * 0.3), -r * (0.45 - sway));
+      ctx.lineTo(-r * (1.22 + Math.abs(sway) * 0.3), r * (0.45 + sway));
+      ctx.stroke();
+    },
+    outfit(ctx, r) {
+      const look = CHARACTER_LOOKS.commander;
+      gearBand(ctx, r, look.cap, 7, 1.35, 0.84);
+      ctx.save();
+      circlePath(ctx, 0, 0, r - 2);
+      ctx.clip();
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.8, r * 0.55);
+      ctx.lineTo(r * 0.25, -r * 0.95);
+      ctx.stroke();
+      ctx.strokeStyle = look.cape;
+      ctx.lineWidth = 4;
+      ctx.stroke();
+      ctx.restore();
+    },
+    head(ctx, r) {
+      const look = CHARACTER_LOOKS.commander;
+      // The visor at the front, then the round crown with a gold band and a star badge.
+      ctx.beginPath();
+      ctx.arc(-r * 0.12, 0, r * 0.78, -0.75, 0.75);
+      ctx.arc(-r * 0.12, 0, r * 0.52, 0.75, -0.75, true);
+      ctx.closePath();
+      fillStroke(ctx, '#11162e', 2.5);
+      ctx.beginPath();
+      ctx.ellipse(-r * 0.22, 0, r * 0.66, r * 0.74, 0, 0, TAU);
+      fillStroke(ctx, look.cap, 3);
+      ctx.strokeStyle = look.gold;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(-r * 0.22, 0, r * 0.5, r * 0.58, 0, -1.1, 1.1);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.2)';
+      ctx.beginPath();
+      ctx.ellipse(-r * 0.4, -r * 0.3, r * 0.28, r * 0.12, -0.4, 0, TAU);
+      ctx.fill();
+      // A five-point star on the front of the cap.
+      ctx.save();
+      ctx.translate(r * 0.2, 0);
+      ctx.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const a = -Math.PI / 2 + (i * Math.PI) / 5;
+        const rad = i % 2 ? r * 0.08 : r * 0.19;
+        ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+      }
+      ctx.closePath();
+      fillStroke(ctx, look.gold, 1.5);
+      ctx.restore();
+    },
+    side(ctx, r) {
+      const gold = CHARACTER_LOOKS.commander.gold;
+      for (const s of [-1, 1]) {
+        roundRectPath(ctx, -r * 0.4, s * r * 0.92 - r * 0.17, r * 0.62, r * 0.34, r * 0.14);
+        fillStroke(ctx, gold, 2.5);
+        ctx.strokeStyle = shade(gold, -0.35);
+        ctx.lineWidth = 1.5;
+        for (let i = 0; i < 4; i++) {
+          const x = -r * 0.32 + i * r * 0.15;
+          ctx.beginPath();
+          ctx.moveTo(x, s * r * 1.06);
+          ctx.lineTo(x, s * r * 1.2);
+          ctx.stroke();
+        }
+      }
     },
   },
 };

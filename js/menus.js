@@ -63,7 +63,8 @@ function iconCanvas(item, size) {
 }
 
 // A character portrait (outfit and gear on the player's own skin colour) on a small canvas.
-function characterCanvas(id, size, color) {
+// `silhouette` draws it as a dark shape (a character whose level you haven't reached yet).
+function characterCanvas(id, size, color, silhouette = false) {
   const canvas = el('canvas', 'char-icon');
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   canvas.width = canvas.height = size * dpr;
@@ -72,7 +73,36 @@ function characterCanvas(id, size, color) {
   ctx.scale(dpr, dpr);
   ctx.translate(size / 2, size / 2);
   drawCharacterPortrait(ctx, id, size, color);
+  if (silhouette) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = 'source-in';
+    ctx.fillStyle = '#2b2838';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.globalCompositeOperation = 'source-over';
+  }
   return canvas;
+}
+
+// The short status line on a character card.
+function characterStatus(id) {
+  const info = CHARACTERS[id];
+  if (Progress.ownsCharacter(id)) return Progress.character() === id ? 'Picked' : info.price ? 'Owned' : 'Free';
+  if (!Progress.levelReached(id)) return `Level ${Progress.characterLevel(id)}`;
+  return `${info.price.toLocaleString()} coins`;
+}
+
+// A bar toward the level a locked character needs.
+function levelProgressBar(id) {
+  const p = Progress.profile;
+  const need = Progress.characterLevel(id);
+  const wrap = el('span', 'char-level-bar');
+  const fill = el('span', 'char-level-fill');
+  // Progress counts whole levels plus the share of the current one.
+  const k = clamp((p.level - 1 + p.xp / xpToNext(p.level)) / Math.max(1, need - 1), 0, 1);
+  fill.style.width = `${k * 100}%`;
+  wrap.append(fill);
+  wrap.title = `Level ${p.level} of ${need}`;
+  return wrap;
 }
 
 class Menus {
@@ -186,6 +216,11 @@ class Menus {
         game.saveSettings();
         this.refreshMenu();
         break;
+      case 'fair':
+        game.settings.fairTraits = button.dataset.value === 'on';
+        game.saveSettings();
+        this.refreshMenu();
+        break;
       case 'quality':
         game.settings.quality = button.dataset.value;
         game.saveSettings();
@@ -296,6 +331,10 @@ class Menus {
     document.getElementById('difficulty-desc').textContent = DIFFICULTIES[settings.difficulty].desc;
     document.getElementById('mode-desc').textContent = SQUAD_MODES[settings.mode].desc;
     document.getElementById('boss-desc').textContent = settings.boss ? BOSS.desc : 'A normal battle royale with no boss.';
+    document.querySelectorAll('[data-action="fair"]').forEach(b => {
+      b.classList.toggle('selected', (b.dataset.value === 'on') === !!settings.fairTraits);
+    });
+    document.getElementById('fair-desc').textContent = settings.fairTraits ? FAIR_TRAITS_NOTE.on : FAIR_TRAITS_NOTE.off;
     document.querySelectorAll('[data-action="quality"]').forEach(b => {
       b.classList.toggle('selected', b.dataset.value === (settings.quality || 'high'));
     });
@@ -448,21 +487,36 @@ class Menus {
     chars.replaceChildren();
     for (const id of CHARACTER_ORDER) {
       const info = CHARACTERS[id];
-      const card = el('div', 'cosmetic-card');
+      const card = el('div', 'cosmetic-card char-shop-card');
+      const owned = Progress.ownsCharacter(id);
+      const reached = Progress.levelReached(id);
       card.style.setProperty('--rarity', info.color);
-      card.append(characterCanvas(id, 76, this.game.currentSkin().color), el('span', 'cosmetic-name', info.name));
+      card.classList.toggle('premium', !!info.premium);
+      card.classList.toggle('level-locked', !owned && !reached);
+      card.classList.toggle('buyable', Progress.canBuyCharacter(id));
+      card.append(characterCanvas(id, 76, this.game.currentSkin().color, !owned && !reached), el('span', 'cosmetic-name', info.name));
       const traits = el('div', 'char-traits-mini');
-      traits.append(el('span', 'trait-good', `+ ${info.strength}`), el('span', 'trait-bad', `- ${info.weakness}`));
+      traits.append(el('span', 'trait-good', `+ ${info.strength}`));
+      if (info.bonus) traits.append(el('span', 'trait-good', `+ Bonus: ${info.bonus}`));
+      traits.append(info.weakness && info.weakness !== 'None' ? el('span', 'trait-bad', `- ${info.weakness}`) : el('span', 'trait-none', 'No weakness'));
       card.append(traits);
       let button;
-      if (Progress.ownsCharacter(id)) {
+      if (owned) {
         card.classList.add('equipped');
         card.append(el('span', 'cosmetic-badge', info.price ? 'Owned' : 'Free'));
         button = this.actionButton(Progress.character() === id ? 'Picked' : 'Pick', 'pick-character', { id });
       } else {
-        button = this.actionButton('', 'buy-character', { id });
-        button.append(coinText(info.price));
-        if (Progress.profile.coins < info.price) button.classList.add('disabled');
+        if (info.premium) card.append(el('span', 'cosmetic-badge premium-badge', 'Premium'));
+        if (!reached) {
+          card.append(el('span', 'char-shop-level', `Level ${Progress.characterLevel(id)}`), levelProgressBar(id));
+          button = this.actionButton(`Level ${Progress.characterLevel(id)}`, 'buy-character', { id });
+          button.append(' ', coinText(info.price));
+          button.classList.add('disabled');
+        } else {
+          button = this.actionButton('', 'buy-character', { id });
+          button.append(coinText(info.price));
+          if (Progress.profile.coins < info.price) button.classList.add('disabled');
+        }
       }
       card.append(button);
       chars.append(card);
@@ -668,10 +722,17 @@ class Menus {
         card.dataset.action = 'pick-character';
         card.dataset.id = id;
         card.style.setProperty('--accent', info.color);
+        const reached = Progress.levelReached(id);
         card.classList.toggle('selected', id === current);
         card.classList.toggle('locked', !owned);
-        card.append(el('span', 'char-accent'), characterCanvas(id, size, color), el('span', 'char-name', info.name));
-        card.append(el('span', 'char-price', owned ? (id === current ? 'Picked' : info.price ? 'Owned' : 'Free') : `${info.price} coins`));
+        card.classList.toggle('level-locked', !owned && !reached);
+        card.classList.toggle('buyable', Progress.canBuyCharacter(id));
+        card.classList.toggle('premium', !!info.premium);
+        card.classList.toggle('focused', id === shown && id !== current);
+        card.append(el('span', 'char-accent'), characterCanvas(id, size, color, !owned && !reached), el('span', 'char-name', owned || reached ? info.name : '???'));
+        card.append(el('span', 'char-price', characterStatus(id)));
+        if (!owned && !reached) card.append(levelProgressBar(id));
+        else if (Progress.canBuyCharacter(id)) card.append(el('span', 'char-ready', 'Ready!'));
         grid.append(card);
       }
       this.renderCharacterTraits(document.getElementById(traitsId), shown);
@@ -682,18 +743,33 @@ class Menus {
     if (!box) return;
     const info = CHARACTERS[id];
     box.replaceChildren();
-    box.append(el('strong', '', info.name), el('p', 'char-blurb', info.blurb));
-    const good = el('div', 'trait');
-    good.append(el('span', 'trait-good', '+'), el('span', '', info.strength));
-    const bad = el('div', 'trait');
-    bad.append(el('span', 'trait-bad', '-'), el('span', '', info.weakness));
-    box.append(good, bad);
+    const title = el('strong', '', info.name);
+    if (info.premium) title.append(el('span', 'char-premium-tag', 'Premium'));
+    box.append(title, el('p', 'char-blurb', info.blurb));
+    const line = (sign, cls, text) => {
+      const row = el('div', 'trait');
+      row.append(el('span', cls, sign), el('span', '', text));
+      box.append(row);
+    };
+    line('+', 'trait-good', info.strength);
+    if (info.bonus) line('+', 'trait-good', `Bonus: ${info.bonus}`);
+    if (info.weakness && info.weakness !== 'None') line('-', 'trait-bad', info.weakness);
+    else line('=', 'trait-none', 'No weakness');
+    if (this.game.settings.fairTraits) box.append(el('p', 'char-blurb', 'Fair Traits is on: in your matches every character plays the same.'));
     if (!Progress.ownsCharacter(id)) {
+      const need = Progress.characterLevel(id);
+      if (!Progress.levelReached(id)) {
+        const req = el('div', 'char-requirement');
+        req.append(el('span', '', `Needs level ${need} (you are ${Progress.profile.level}), then `), coinText(info.price));
+        req.append(levelProgressBar(id));
+        box.append(req);
+      }
       const buy = el('button', 'btn btn-tiny');
       buy.dataset.action = 'buy-character';
       buy.dataset.id = id;
       buy.append(`Unlock for `, coinText(info.price));
-      if (Progress.profile.coins < info.price) buy.classList.add('disabled');
+      if (!Progress.canBuyCharacter(id)) buy.classList.add('disabled');
+      if (!Progress.levelReached(id)) buy.replaceChildren(`Locked until level ${need}`);
       box.append(buy);
     }
   }
@@ -864,9 +940,11 @@ class Menus {
     for (const id of CHARACTER_ORDER) {
       const info = CHARACTERS[id];
       const row = el('p', 'bot-row');
-      const name = el('strong', '', `${info.name}${info.price ? ` (${info.price} coins)` : ' (free)'}: `);
+      const cost = info.price ? ` (level ${Progress.characterLevel(id)}, ${info.price.toLocaleString()} coins)` : ' (free)';
+      const name = el('strong', '', `${info.name}${info.premium ? ' [Premium]' : ''}${cost}: `);
       name.style.color = shade(info.color, -0.15);
-      row.append(name, document.createTextNode(`${info.strength}. Weakness: ${info.weakness.charAt(0).toLowerCase()}${info.weakness.slice(1)}.`));
+      const weak = info.weakness && info.weakness !== 'None' ? ` Weakness: ${info.weakness.charAt(0).toLowerCase()}${info.weakness.slice(1)}.` : ' No weakness.';
+      row.append(name, document.createTextNode(`${info.strength}.${info.bonus ? ` Bonus: ${info.bonus.charAt(0).toLowerCase()}${info.bonus.slice(1)}.` : ''}${weak}`));
       chars.append(row);
     }
     const bots = document.getElementById('howto-bots');
@@ -1159,7 +1237,7 @@ class Menus {
     const t = inv.throwable;
     if (t) {
       const info = THROWABLES[t.throwId];
-      const row = this.supplyRow(t, `${RARITIES[t.tier].name} ${info.name}`, `${t.amount} / ${info.stackMax}`, 'Hold G to aim, release to throw');
+      const row = this.supplyRow(t, `${RARITIES[t.tier].name} ${info.name}`, `${t.amount} / ${inv.throwMax(t.throwId)}`, 'Hold G to aim, release to throw');
       row.style.setProperty('--rarity', RARITIES[t.tier].color);
       row.classList.add('rarity-row');
       row.querySelector('.supply-actions').append(this.actionButton('Drop', 'drop-throwable', {}));
@@ -1465,6 +1543,25 @@ class Menus {
       card.append(pile, el('span', 'cosmetic-name', `+${amount} coins`), el('span', 'cosmetic-sub', sub));
       return card;
     };
+    // A level that unlocks a character to buy says so, with the character front and centre.
+    const unlocks = (up.characters || []).filter(id => CHARACTERS[id] && !Progress.ownsCharacter(id));
+    const card = modal.querySelector('.levelup-card');
+    card.classList.toggle('char-unlock', unlocks.length > 0);
+    const note = document.getElementById('levelup-unlock');
+    note.replaceChildren();
+    note.hidden = !unlocks.length;
+    for (const id of unlocks) {
+      const info = CHARACTERS[id];
+      const row = el('div', 'levelup-char');
+      row.style.setProperty('--accent', info.color);
+      const text = el('div', 'levelup-char-text');
+      text.append(el('strong', '', `New character: ${info.name}`), el('span', '', info.strength));
+      const price = el('span', 'levelup-char-price');
+      price.append('Now in the Shop for ', coinText(info.price));
+      text.append(price);
+      row.append(characterCanvas(id, 72, this.game.currentSkin().color), text);
+      note.append(row);
+    }
     rewards.append(coinCard(up.coins, 'Level reward'));
     for (const r of up.rewards || []) {
       if (r.item) {

@@ -448,11 +448,17 @@ class Character {
 // One footstep: a sound that matches the ground, plus dust, a splash or a print in snow and sand.
 function footstep(world, ch, speed) {
   if (!world.focus) return;
-  const near = distSq(ch.x, ch.y, Sound.listenerX, Sound.listenerY) < 900 * 900;
+  // A Trapper listening out hears (and sees markers for) steps from farther away.
+  const hear = Math.max(900, NOISE.range.step * trait(world.player, 'stepHearing'));
+  const near = distSq(ch.x, ch.y, Sound.listenerX, Sound.listenerY) < hear * hear;
   if (!near) return;
   const surface = surfaceAt(world.map, ch.x, ch.y);
-  Sound.play(`step_${surface}`, ch.x, ch.y, { gain: ch === world.focus ? 1 : 0.7 });
-  addNoise(world, ch.x, ch.y, 'step', ch);
+  // A Trapper's own steps are silent to everyone else (they still hear themselves, softly).
+  const silent = hasAbility(ch, 'trapper') && ch !== world.focus;
+  if (!silent) {
+    if (distSq(ch.x, ch.y, Sound.listenerX, Sound.listenerY) < 900 * 900) Sound.play(`step_${surface}`, ch.x, ch.y, { gain: ch === world.focus ? (hasAbility(ch, 'trapper') ? 0.35 : 1) : 0.7 });
+    addNoise(world, ch.x, ch.y, 'step', ch);
+  }
   const side = (ch.stepCount % 2 ? 1 : -1) * 7;
   const a = Math.atan2(ch.vy, ch.vx);
   const fx = ch.x - Math.sin(a) * side;

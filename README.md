@@ -311,6 +311,7 @@ Hidden cheats for messing around, in single player and online, behind a password
 - Teleport: press **Teleport**, then click a spot on the screen, the minimap or the big map (M)
 - Spawn a supply drop next to you
 - Kill all bots (except bots on your own team)
+- **Profile:** set your level (type one, or press a button for each level that unlocks a character) and add coins. This works in the menus too, so you can show unlocking characters in a demo. Each level gained gives its normal coins and reward track items, and levels that unlock a character show the unlock popup.
 
 The toggles carry over from match to match.
 
@@ -541,20 +542,37 @@ A super rare Legendary item (`SELF_REVIVE` in `config.js`), with its own gold in
 
 ## Characters
 
-Pick a character in the lobby (single player) or in the multiplayer lobby. Each has its own look, one strength and one small weakness. Every value is a multiplier in `CHARACTERS` in `config.js`, kept to about 10-20% so no character dominates.
+Pick a character in the lobby (single player) or in the multiplayer lobby. There are twelve. Every value (traits, abilities, prices and levels) lives in `config.js`: `CHARACTERS` and `CHARACTER_ABILITIES`.
 
-| Character | Price | Strength | Weakness |
-| --- | --- | --- | --- |
-| Scout | Free | Moves 12% faster | 10% less max health (90) |
-| Tank | Free | Shield holds 20% more (120) | Moves 8% slower |
-| Medic | 900 coins | Heals and revives 20% faster | 10% less gun damage |
-| Engineer | 900 coins | Opens Ultimate Drops 25% faster, reaches chests and loot boxes from 20% farther, sees chest rarity tags 50% farther away | Reloads 12% slower |
-| Marksman | 1200 coins | 15% tighter spread and a 12% wider view with snipers and rifles | 15% more spread with SMGs and shotguns |
-| Brawler | 1200 coins | Melee hits 20% harder, shotguns reload 15% faster | Gun range 10% shorter |
+**Starter characters** have their own look, one strength and one small weakness, kept to about 10-20% so none dominates:
+
+| Character | Level | Price | Strength | Weakness |
+| --- | --- | --- | --- | --- |
+| Scout | - | Free | Moves 12% faster | 10% less max health (90) |
+| Tank | - | Free | Shield holds 20% more (120) | Moves 8% slower |
+| Medic | 3 | 900 coins | Heals and revives 20% faster | 10% less gun damage |
+| Engineer | 5 | 900 coins | Opens Ultimate Drops 25% faster, reaches chests and loot boxes from 20% farther, sees chest rarity tags 50% farther away | Reloads 12% slower |
+| Marksman | 7 | 1200 coins | 15% tighter spread and a 12% wider view with snipers and rifles | 15% more spread with SMGs and shotguns |
+| Brawler | 8 | 1200 coins | Melee hits 20% harder, shotguns reload 15% faster | Gun range 10% shorter |
+
+**Premium characters** are stronger: a real ability, a small bonus stat on top, and a smaller weakness or none. The higher the level they need, the stronger they are:
+
+| Character | Level | Price | Ability | Bonus | Weakness |
+| --- | --- | --- | --- | --- | --- |
+| Ghost | 10 | 2,500 | Standing still for 2 s (not moving, shooting, healing, reloading or being hit) fades you over 0.6 s: enemies see you at 30% opacity, and bots only spot you within 45% of their sight range | Moves 4% faster | 5% less max health (95) |
+| Trapper | 15 | 3,000 | Your footsteps are silent to everyone else (no sound, no screen-edge marker), and enemy footsteps show on your screen edge from 70% farther (1,105 px instead of 650) | Heals 10% faster | Reloads 5% slower |
+| Demolitionist | 20 | 3,500 | Grenades, rockets and every explosion you cause deal 20% more damage with a 20% bigger blast (the throw preview shows it); carries 2 extra grenades of each kind | +10 max health (110) | Moves 3% slower |
+| Survivor | 25 | 4,000 | After 5 s without dealing or taking damage, regenerates 4 health a second up to full | +10 max shield (110) | None |
+| Jumper | 30 | 5,000 | Glides 30% faster (so farther) and dives 40% faster in the drop; takes no storm damage for the first 5 s outside the zone, back after 8 s inside | Moves 5% faster | None |
+| Commander | 40 | 6,500 | You and teammates within 500 px reload 20% faster and revive 30% faster; your pings last 75% longer (14 s) | +10 max health (110) | None |
+
+None of them is untouchable: a faded Ghost is still drawn (faintly) and is back the moment it acts, the Survivor's regeneration stops in any fight, and the Jumper's storm grace runs out. A good player with a free character still wins fights. When an ability is active, a small chip left of your health bars says so (Faded, Regenerating, Storm grace, Commander boost).
+
+**Fair Traits.** A switch on the main menu (single player) and in the multiplayer lobby settings (the host picks). When it's on, every character keeps its look, but every trait, ability and bonus is turned off, so the match is pure skill. In single player it's saved with your other settings; online it's part of the lobby's settings and applies to everyone, bots included.
 
 - **Precision guns** are the rifle, burst rifle, sniper, crossbow and railgun; **close range guns** are the SMG, shotgun and double barrel (`CHARACTER_GROUPS`). Normal chests and loot boxes open instantly for everyone, so the Engineer's speed applies to the timed Ultimate Supply Drop, and its longer reach and rarity tags (shown over unopened chests within 320 px for everyone, 480 px for Engineers) help it loot faster.
-- **Unlocking.** Scout and Tank are free. The others are bought once with coins in the Characters section of the Shop, or with the Unlock button under the trait box in the lobby.
-- **Bots** pick characters that fit their personality (`BOT_CHARACTERS`): Rushers mostly Scout or Brawler, Campers mostly Marksman, Looters mostly Engineer, with the odd Tank or Medic.
+- **Unlocking.** Scout and Tank are free. The others need a minimum player level, then are bought once with coins in the Characters section of the Shop, or with the Unlock button under the trait box in the lobby. Below the level, a character shows as a dark silhouette with "???", the level it needs, its price and a bar toward that level, and it can't be bought. Characters you can afford and have the level for glow gold with "Ready!". Reaching a level that unlocks one shows a popup with the character (and a toast if it happens mid-match).
+- **Bots** pick characters that fit their personality (`BOT_CHARACTERS`): Rushers mostly Scout, Brawler or Demolitionist (sometimes a Jumper), Campers mostly Marksman, Ghost or Trapper, Looters mostly Engineer, Survivor or Medic (sometimes a Commander), with the odd Tank. Bots get every ability too.
 - **Teams.** In Duos and Squads the team panel shows each teammate's character as a small portrait and its name. In the multiplayer lobby each player's character shows next to their name.
 - **Online**, your character is sent with your looks when you join and again whenever you change it in the lobby. Like cosmetics, it is unlocked on your own device.
 
@@ -676,7 +694,7 @@ There are eight colours. Three are available from the start, and the rest unlock
 
 ## Player models
 
-Players and bots share one detailed cartoon model, drawn in `characterModels.js`, dressed as one of six characters (`characters.js`):
+Players and bots share one detailed cartoon model, drawn in `characterModels.js`, dressed as one of twelve characters (`characters.js`):
 
 - **Scout:** a long scarf whose two tails stream out behind while running, goggles pushed up on the head, a spiky tuft of hair and teal sneakers.
 - **Tank:** a steel helmet with a centre ridge and brim, wide armour plates on both shoulders, a back plate, dark gauntlets and boots.
@@ -684,6 +702,12 @@ Players and bots share one detailed cartoon model, drawn in `characterModels.js`
 - **Engineer:** a wide-brimmed yellow hard hat with a head lamp, a tool belt, a big wrench at the hip and orange work gloves.
 - **Marksman:** a pointed hood, a short leafy cape that sways behind, a red-ringed scope eyepiece and dark green gloves.
 - **Brawler:** an orange mohawk, a tank top, a plaster on the cheek and big striped hand wraps.
+- **Ghost:** a deep rounded hood with a violet rim, a tattered cloak whose ragged hem drifts behind, and a pale stitched cloth mask over the lower face.
+- **Trapper:** a fur hat with fluffy trim and ear flaps, a twisted rope bandolier, a coil of rope on the back and a steel trap at the hip.
+- **Demolitionist:** red ear defenders on a headband, a grenade bandolier, soot smudges and a bundle of dynamite on the back with a sparking fuse.
+- **Survivor:** messy hair with a stained bandage tied round the head, its ends fluttering behind, a patched collar, a bedroll on the back and a canteen.
+- **Jumper:** a leather aviator cap with ear flaps, a white stripe and a gold wing badge, a blue jumpsuit and wingsuit flaps that ripple while running.
+- **Commander:** a peaked officer's cap with a gold star, gold epaulettes, a red sash and a short red cape with gold trim.
 
 
 - **The body** is round with a thick ink outline, shaded from the top left with a highlight and a glint, plus a soft ground shadow and a pale rim so it stands out on every map.
@@ -704,9 +728,9 @@ Open the inventory (Tab) and look for two of the same weapon at the same rarity.
 
 Each bot gets one of three personalities, and a character to match (see Characters):
 
-- **Rusher** (angry brows and a grin, usually a Scout or Brawler): charges anyone it sees, fights up close and hunts down nearby players.
-- **Looter** (usually an Engineer): goes after chests and loot from far away. It runs from fights until it has decent gear.
-- **Camper** (heavy-lidded eyes, usually a Marksman): holds buildings and cover, prefers snipers and rifles, and fights from long range.
+- **Rusher** (angry brows and a grin, usually a Scout, Brawler or Demolitionist): charges anyone it sees, fights up close and hunts down nearby players.
+- **Looter** (usually an Engineer or Survivor): goes after chests and loot from far away. It runs from fights until it has decent gear.
+- **Camper** (heavy-lidded eyes, usually a Marksman, Ghost or Trapper): holds buildings and cover, prefers snipers and rifles, and fights from long range.
 
 All bots loot, heal when hurt, move with the zone, take cover, fight each other and react when they're shot. Their aim is deliberately imperfect. To compare guns, bots estimate the damage each one can deal over a few seconds from a full magazine (reloads included, and only some of a shotgun's pellets landing), plus its rarity. They never swap a Mythic away for an ordinary gun.
 
@@ -771,7 +795,7 @@ Everything here is offline and saved in your browser's `localStorage`. Nothing i
 
 - **XP and levels.** Every match earns XP for your placement, eliminations, damage dealt, time survived and chests opened (rarer chests and supply drops are worth more), plus a big bonus for a win. The results screen counts each part up one at a time and fills your XP bar. Each level needs a little more XP than the last.
 - **Coins.** You earn coins for every match, for kills, for finishing in the top 10, top 3 or first, for every level-up, and for challenges. Your level and coins show at the top of the main menu.
-- **Shop.** The four paid characters (always for sale, bought once), four daily cosmetic picks that change at midnight (local time), plus three items that are always for sale. Buy with coins, then pick or equip straight from the Shop, or later in the lobby and Locker.
+- **Shop.** The ten paid characters (always for sale once you reach their level, bought once), four daily cosmetic picks that change at midnight (local time), plus three items that are always for sale. Buy with coins, then pick or equip straight from the Shop, or later in the lobby and Locker.
 - **Locker.** Equip skins (colours), hats, backpacks, glider skins, melee skins and your emote. The preview shows the whole outfit, and locked items say how to get them. Everything is drawn in the same thick-outlined cartoon style as the rest of the game.
 - **Emotes.** Press **B** to play your equipped emote: your character bounces, spins or wiggles and a speech bubble pops up (wave, laugh, heart, dance, cool shades, GG and confetti). Bots sometimes emote after a kill too.
 - **Challenges.** Three daily challenges (new each day) and three weekly challenges (new each Monday), such as "Eliminate 6 players", "Open 3 Rare chests" or "Play on 4 different maps". Each shows a progress bar and pays out coins and XP the moment you finish it, with a toast in game. The Challenges button shows a dot when one is done.
@@ -837,7 +861,7 @@ The scripts load in order from `index.html` and share globals. There are no modu
 | `progression.js` | The saved profile: XP and levels, coins, the Shop rotation, challenges, the 30-tier reward track, stats and match rewards |
 | `menus.js` | HTML screens: menu, lobby, loading, how to play, settings, pause, inventory, results with the XP breakdown, Locker, Shop, Challenges, Rewards and Stats |
 | `mythics.js` | The Mythic weapons: the per-match limit, pickup announcements and map markers, the held aura, firing screen effects, every Mythic kill effect, and the Frost Nova, Gravity Gun wells, Meteor Marker beacons and meteors, Ricochet discs, attack drones and Shrink Ray |
-| `characters.js` | The six playable characters: trait lookups (`trait`, `maxHealthOf`, `maxShieldOf`...), bot character picks, and each character's outfit and gear drawn in layers |
+| `characters.js` | The twelve playable characters: trait lookups (`trait`, `maxHealthOf`, `maxShieldOf`...), Fair Traits, the premium abilities (`updateAbilities`), bot character picks, and each character's outfit and gear drawn in layers |
 | `squads.js` | Solo, Duos and Squads: teams, no friendly fire, knockdowns, bleeding out and revives, team wipes and placement, bot teammates (following, looting near you, reviving, callouts), pings, team rings and labels, the teammate panel and the downed screen |
 | `boss.js` | Boss Mode: the themed bosses, their brain, phases and six attacks, hits from bullets, explosions, melee and the railgun, the Mythic reward, and the boss's drawing, minimap marker, warning glow and health bar |
 | `matchEvents.js` | Match modifiers (including the Night lighting), mid-match events, kill streaks, match quests, the sound markers and their HUD pieces |

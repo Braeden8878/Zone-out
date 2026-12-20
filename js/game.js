@@ -4,7 +4,7 @@ const STORAGE_SETTINGS = 'zoneOut.settings';
 const STORAGE_BEST = 'zoneOut.best';
 const DEFAULT_SETTINGS = {
   volume: 0.7, sfxVolume: 1, musicVolume: 0.6, uiVolume: 0.8, quality: 'high',
-  showFps: false, difficulty: 'normal', mode: 'solo', boss: false, skin: 'sunny',
+  showFps: false, difficulty: 'normal', mode: 'solo', boss: false, fairTraits: false, skin: 'sunny',
 };
 const DEFAULT_BEST = { matches: 0, wins: 0, bestPlacement: 0, mostKills: 0, mostDamage: 0, longestSurvival: 0, totalKills: 0 };
 
@@ -203,11 +203,11 @@ class Game {
       if (isPlayer) {
         ch.pattern = skin.pattern || null;
         ch.cosmetics = this.playerCosmetics();
-        setCharacter(ch, Progress.character());
+        setCharacter(ch, Progress.character(), this.fairTraits());
       } else {
         ch.botType = types[i % types.length];
         ch.brain = createBrain(ch.botType, this.difficulty);
-        setCharacter(ch, botCharacter(ch.botType));
+        setCharacter(ch, botCharacter(ch.botType), this.fairTraits());
         const looks = randomBotLooks(ch.botType, color);
         ch.color = looks.color;
         ch.pattern = looks.pattern;
@@ -217,6 +217,11 @@ class Game {
     }
     // In demo mode there is no player, but the HUD code still expects one, so keep a dead stand-in.
     this.player = withPlayer ? this.characters[0] : Object.assign(new Character('You', 0, 0, skin.color, true), { alive: false });
+  }
+
+  // Fair Traits: every character plays the same (a setting; not in the menu's background match).
+  fairTraits() {
+    return !!this.settings.fairTraits;
   }
 
   playerCosmetics() {
@@ -305,7 +310,10 @@ class Game {
       this.matchStats.challengeCoins += done.reward.coins;
       this.toast(`Challenge done: ${done.def.text}  +${done.reward.coins} coins`, '#5fd25b');
       Sound.play('challenge');
-      for (const up of done.levelUps) this.toast(`Level up! You reached level ${up.level}`, '#ffd23f');
+      for (const up of done.levelUps) {
+        this.toast(`Level up! You reached level ${up.level}`, '#ffd23f');
+        for (const id of up.characters || []) this.toast(`New character to unlock: ${CHARACTERS[id].name} (in the Shop)`, CHARACTERS[id].color);
+      }
     }
   }
 
@@ -451,6 +459,7 @@ class Game {
     updateVortices(this, dt);
     updateMythics(this, dt);
     updateSquads(this, dt);
+    updateAbilities(this, dt);
     updateBoss(this, dt);
     updateLootBoxes(this);
     if (!this.demo) devStep(this, this.player);
@@ -592,6 +601,8 @@ class Game {
     this.stormTick -= CONFIG.stormTick;
     for (const ch of this.characters) {
       if (ch.isGrounded() && !this.zone.isInside(ch.x, ch.y)) {
+        // A Jumper's first few seconds outside are free.
+        if (stormGraceActive(ch)) continue;
         damageCharacter(this, ch, this.zone.dps * (this.zone.surge ? MATCH_EVENTS.surge.damage : 1), null, 'Storm');
       }
     }
@@ -821,7 +832,11 @@ class Game {
     visible.sort((a, b) => a.y - b.y);
     for (const ch of visible) {
       drawTeamMarker(ctx, this, ch);
+      // A still Ghost fades to see-through (still visible, never gone).
+      const alpha = ghostAlpha(this, ch);
+      if (alpha < 1) ctx.globalAlpha = alpha;
       ch.draw(ctx, this.time);
+      ctx.globalAlpha = 1;
     }
     for (const ch of visible) drawTeamLabels(ctx, this, ch);
     for (const ch of visible) drawReviveRing(ctx, this, ch);
@@ -864,6 +879,7 @@ function damageCharacter(world, target, amount, attacker, source) {
   target.shield -= fromShield;
   target.health -= amount - fromShield;
   target.lastHurt = world.time;
+  if (attacker && attacker !== target && attacker.isGrounded) attacker.lastCombat = world.time;
   target.squash = 1;
   // A small shove away from whoever landed the hit.
   if (attacker && attacker !== target) {

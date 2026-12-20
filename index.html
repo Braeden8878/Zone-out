@@ -54,6 +54,14 @@
             <p class="field-note" id="boss-desc"></p>
           </div>
           <div class="field">
+            <span class="field-label">Fair Traits</span>
+            <div class="segmented">
+              <button class="seg" data-action="fair" data-value="off">Off</button>
+              <button class="seg" data-action="fair" data-value="on">On</button>
+            </div>
+            <p class="field-note" id="fair-desc"></p>
+          </div>
+          <div class="field">
             <span class="field-label">Bot difficulty</span>
             <div class="segmented">
               <button class="seg" data-action="difficulty" data-value="easy">Easy</button>
@@ -86,7 +94,7 @@
           </div>
           <div class="skins-panel">
             <h3>Character</h3>
-            <p class="lobby-hint">Each character has one strength and one small weakness. Scout and Tank are free; unlock the rest in the Shop. Skins and cosmetics work on every character.</p>
+            <p class="lobby-hint">Scout and Tank are free; the rest unlock at higher levels and are bought in the Shop. Premium characters (level 10 and up) have special abilities. Skins and cosmetics work on every character.</p>
             <div class="char-grid" id="char-grid"></div>
             <div class="char-traits" id="char-traits"></div>
             <h3>Skins</h3>
@@ -165,6 +173,13 @@
                 </div>
               </div>
               <div class="field">
+                <span class="field-label">Fair Traits</span>
+                <div class="segmented">
+                  <button class="seg" data-action="mp-set" data-key="fair" data-value="off">Off</button>
+                  <button class="seg" data-action="mp-set" data-key="fair" data-value="on">On</button>
+                </div>
+              </div>
+              <div class="field">
                 <span class="field-label">Bot difficulty</span>
                 <div class="segmented">
                   <button class="seg" data-action="mp-set" data-key="difficulty" data-value="easy">Easy</button>
@@ -211,7 +226,8 @@
             <h3>Solo, Duos and Squads</h3>
             <p>Pick a mode on the main menu. In Duos you team up with one bot against 15 other pairs; in Squads with three bots against 7 other squads. Your teammates jump with you, stay near you, loot close by, fight alongside you and call out enemies with pings. Teammates show with a green ring, on the minimap and in the panel under it with their health and shields. In a team, dropping to 0 health knocks you down instead: you can only crawl, and you bleed out in 25 seconds unless a teammate holds E next to you for 4 seconds to revive you. While someone is reviving you, the bleed out pauses completely (a green ring and "Being revived" show over you), and it picks up again only if they stop. You can revive them the same way. A team is out when nobody on it is left standing. Press Q or the middle mouse button to ping a spot, an item or an enemy (melee moves to V).</p>
             <h3>Characters</h3>
-            <p>Pick one of six characters in the lobby. Each has its own look, one strength and one small weakness (all about 10 to 20 percent, so none is best at everything). Scout and Tank are free; Medic, Engineer, Marksman and Brawler are unlocked once with coins in the Shop. Skins and every cosmetic work on all of them, and in Duos and Squads the team panel shows each teammate's character.</p>
+            <p>Pick one of twelve characters in the lobby. The six starters each have their own look, one strength and one small weakness (about 10 to 20 percent). Scout and Tank are free; the rest need a minimum player level and are then unlocked once with coins in the Shop. The six premium characters (Ghost, Trapper, Demolitionist, Survivor, Jumper and Commander) need higher levels and cost more, but are stronger: each has a special ability, a small bonus stat and a smaller weakness or none. Characters you haven't reached the level for show as dark silhouettes with a bar toward that level; ones you can buy glow gold. Skins and every cosmetic work on all of them, and in Duos and Squads the team panel shows each teammate's character.</p>
+            <p><strong>Fair Traits:</strong> turn it on from the main menu (or, online, the host turns it on in the lobby) and every character keeps its look but plays the same: no traits, abilities or bonuses.</p>
             <div id="howto-characters"></div>
             <h3>Self Revive Kit</h3>
             <p>A super rare Legendary item, mostly found in Epic chests, high loot locations and every Ultimate Supply Drop. You carry one at most. If you are knocked down while carrying it, even in Solo, wait 3 seconds, then hold E for 5 seconds to get back up with 30 health. The kit is used up. Taking damage restarts it, so crawl to cover first. Bots find and use them too.</p>
@@ -491,6 +507,7 @@
         <span class="levelup-burst"></span>
         <h2>Level Up!</h2>
         <div class="levelup-number" id="levelup-number">2</div>
+        <div class="levelup-unlock" id="levelup-unlock" hidden></div>
         <div class="levelup-rewards" id="levelup-rewards"></div>
         <button class="btn btn-play" data-action="levelup-close">Nice!</button>
       </div>

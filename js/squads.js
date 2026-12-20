@@ -180,7 +180,7 @@ function reviveTick(world, reviver, downed, dt) {
   if (!downed.downed || !downed.alive || !isStanding(reviver)) return false;
   if (dist(reviver.x, reviver.y, downed.x, downed.y) > SQUADS.reviveRange + downed.radius) return false;
   // Medics revive faster (CHARACTERS in config.js).
-  const total = SQUADS.reviveTime * trait(reviver, 'reviveTime');
+  const total = reviveTimeOf(reviver);
   if (!downed.revive || downed.revive.by !== reviver) downed.revive = { by: reviver, progress: 0, last: world.time, total };
   downed.revive.progress += dt;
   downed.revive.last = world.time;
@@ -425,7 +425,8 @@ function addPing(world, by, x, y, enemy = null) {
     }
     ping = item ? { kind: 'item', x: item.x, y: item.y, label: item.label, color: item.color } : { kind: 'spot', x, y, label: 'Going here' };
   }
-  Object.assign(ping, { by, team: by.team, time: world.time });
+  // A Commander's pings last longer.
+  Object.assign(ping, { by, team: by.team, time: world.time, life: SQUADS.pingTime * trait(by, 'pingTime') });
   // One ping per person: a new one replaces their old one.
   world.pings = world.pings.filter(p => p.by !== by).concat([ping]).slice(-SQUADS.maxPings);
   if (by.team === world.player.team && !world.demo) {
@@ -442,7 +443,7 @@ function addPing(world, by, x, y, enemy = null) {
 }
 
 function updatePings(world) {
-  world.pings = world.pings.filter(p => world.time - p.time < SQUADS.pingTime && (p.kind !== 'enemy' || p.target.alive));
+  world.pings = world.pings.filter(p => world.time - p.time < (p.life || SQUADS.pingTime) && (p.kind !== 'enemy' || p.target.alive));
   for (const p of world.pings) {
     if (p.kind === 'enemy') {
       p.x = p.target.x;
@@ -557,7 +558,7 @@ function drawPings(ctx, world) {
   for (const p of world.pings || []) {
     if (p.team !== world.player.team) continue;
     const age = world.time - p.time;
-    const left = SQUADS.pingTime - age;
+    const left = (p.life || SQUADS.pingTime) - age;
     const bob = Math.sin(world.time * 5) * 4;
     const color = p.kind === 'enemy' ? '#ff5a5f' : p.color || teamColor(world, p.team);
     ctx.save();

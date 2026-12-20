@@ -9,6 +9,8 @@ class Inventory {
     this.weapons = new Array(SLOT_COUNT).fill(null);
     this.melee = createMeleeItem(meleeId);
     this.throwable = null;
+    // Extra throwables that fit on top of each kind's stackMax (the Demolitionist's).
+    this.throwCap = 0;
     this.active = MELEE_SLOT;
     this.ammo = {};
     this.consumables = {};
@@ -79,17 +81,21 @@ class Inventory {
 
   // Same kind and rarity stacks up; anything else swaps with what you carry.
   addThrowable(item) {
-    const info = THROWABLES[item.throwId];
+    const max = this.throwMax(item.throwId);
     const t = this.throwable;
     if (t && t.throwId === item.throwId && t.tier === item.tier) {
-      const amount = Math.min(info.stackMax - t.amount, item.amount);
+      const amount = Math.min(max - t.amount, item.amount);
       if (amount <= 0) return { taken: false };
       t.amount += amount;
       const left = item.amount - amount;
       return { taken: true, amount, leftover: left > 0 ? createThrowableItem(item.throwId, item.tier, left) : null };
     }
-    this.throwable = { ...item, amount: Math.min(info.stackMax, item.amount) };
+    this.throwable = { ...item, amount: Math.min(max, item.amount) };
     return { taken: true, amount: this.throwable.amount, dropped: t };
+  }
+
+  throwMax(throwId) {
+    return THROWABLES[throwId].stackMax + (this.throwCap || 0);
   }
 
   takeThrowable() {

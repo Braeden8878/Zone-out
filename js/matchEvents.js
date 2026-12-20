@@ -184,8 +184,13 @@ function addNoise(world, x, y, kind, source) {
   if (!world || world.demo || !world.noises) return;
   const p = world.player;
   if (!p.alive || !p.isGrounded() || (source && source === p)) return;
-  const range = NOISE.range[kind];
+  const range = NOISE.range[kind] * (kind === 'step' ? trait(p, 'stepHearing') : 1);
   if (distSq(x, y, p.x, p.y) > range * range) return;
+  // Logged when a Trapper hears steps nobody else would (once a second at most).
+  if (kind === 'step' && hasAbility(p, 'trapper') && distSq(x, y, p.x, p.y) > NOISE.range.step ** 2 && world.time - (world.trapperLogged || -9) > 1) {
+    world.trapperLogged = world.time;
+    abilityEvent(world, p, `heard steps ${Math.round(dist(x, y, p.x, p.y))} px away`);
+  }
   if (source && source.isGrounded && plainlyVisible(world, source)) return;
   const existing = source ? world.noises.find(n => n.source === source && n.kind === kind) : null;
   if (existing) {
@@ -233,7 +238,7 @@ function drawNoiseMarkers(ctx, game, w, h) {
     const life = NOISE.life[n.kind];
     if (age > life) continue;
     const d = dist(p.x, p.y, n.x, n.y);
-    const near = 1 - d / NOISE.range[n.kind];
+    const near = clamp(1 - d / (NOISE.range[n.kind] * (n.kind === 'step' ? trait(p, 'stepHearing') : 1)), 0, 1);
     const size = (n.kind === 'step' ? 9 : n.kind === 'door' ? 11 : 14) + near * 8;
     marker(Math.atan2(n.y - p.y, n.x - p.x), NOISE.color[n.kind], size, clamp((life - age) / life, 0, 1) * (0.55 + near * 0.45));
   }
