@@ -886,6 +886,16 @@ defSound('click', { bus: 'ui', dur: 0.1, gain: 0.35, max: 2, pitchVar: 0.02 }, s
 defSound('hover', { bus: 'ui', dur: 0.06, gain: 0.14, max: 2, pitchVar: 0.03 }, s => {
   s.tone({ dur: 0.035, f0: 1250, f1: 1350, wave: 'sine', peak: 0.4 });
 });
+// A soft air swish when a menu screen slides in.
+defSound('screen', { bus: 'ui', dur: 0.22, gain: 0.22, max: 1, pitchVar: 0.04 }, s => {
+  s.noise({ dur: 0.18, peak: 0.35, attack: 0.04, type: 'bandpass', f0: 900, f1: 2600, q: 1.2, color: 'pink' });
+});
+// The big Play button: a punchy two-note go.
+defSound('playGo', { bus: 'ui', dur: 0.4, gain: 0.4, max: 1 }, s => {
+  s.thump({ f0: 180, f1: 70, dur: 0.12, peak: 0.6 });
+  s.tone({ dur: 0.09, f0: 523, wave: 'square', peak: 0.18, lp: 2400 });
+  s.tone({ t: 0.08, dur: 0.18, f0: 784, f1: 800, wave: 'square', peak: 0.18, lp: 2400 });
+});
 defSound('emote', { bus: 'ui', dur: 0.35, gain: 0.35, max: 1 }, s => {
   s.tone({ dur: 0.12, f0: 660, f1: 880, wave: 'triangle', peak: 0.3 });
   s.tone({ t: 0.1, dur: 0.14, f0: 990, wave: 'triangle', peak: 0.25 });

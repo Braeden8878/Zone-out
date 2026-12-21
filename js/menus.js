@@ -15,7 +15,7 @@ const STAT_BARS = [
 const LOADING_TIPS = [
   'Press B to emote. Equip a different emote in the Locker.',
   'Daily challenges refresh at midnight, weekly ones every Monday.',
-  'Every level unlocks the next tier of the reward track.',
+  'Every level unlocks the next tier of the Battle Pass.',
   'Jump out of the flight early to grab a quiet town, or late to reach the far side of the map.',
   'Hide in a bush and bots will walk right past you, until you shoot.',
   'Red smoke means a supply drop: Epic and Legendary loot for whoever gets there first.',
@@ -24,6 +24,37 @@ const LOADING_TIPS = [
   'Press M to open the full map and plan your route to the next circle.',
   'Red barrels explode. Shoot one next to an enemy.',
 ];
+
+// Every menu is laid out for a 1280x720 screen, then the whole layer is scaled to fit the
+// window (see #overlay in style.css). Smaller windows and browser zoom scale it down, big
+// screens scale it up, so nothing is ever cut off and the proportions stay the same.
+const UI_BASE = { w: 1280, h: 720, min: 0.5, max: 1.6 };
+
+function applyUiScale() {
+  const k = clamp(Math.min(window.innerWidth / UI_BASE.w, window.innerHeight / UI_BASE.h), UI_BASE.min, UI_BASE.max);
+  document.documentElement.style.setProperty('--ui', k.toFixed(4));
+  return k;
+}
+
+// Which weapon your character holds in the lobby (picked in the Armory).
+const LOBBY_WEAPON_DEFAULT = { id: 'rifle', tier: 4 };
+
+// The tiers a weapon comes in: Common to Legendary from its lowest tier, plus Mythic where one exists.
+function weaponTiers(id) {
+  const w = WEAPONS[id];
+  if (w.ultimate) return [MYTHIC];
+  const tiers = [];
+  for (let t = w.minTier || 0; t <= 4; t++) tiers.push(t);
+  if (w.mythic) tiers.push(MYTHIC);
+  return tiers;
+}
+
+// Pixels per CSS pixel for a menu canvas: the screen's own density times the menu scale,
+// so item pictures stay sharp when the menus are scaled up.
+function canvasDpr() {
+  const ui = parseFloat(document.documentElement.style.getPropertyValue('--ui')) || 1;
+  return Math.min(window.devicePixelRatio || 1, 2) * Math.max(1, ui);
+}
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -35,7 +66,7 @@ function el(tag, className, text) {
 // A canvas with a cosmetic drawn in the middle (hat, backpack, glider, melee skin, emote or skin).
 function cosmeticCanvas(item, size) {
   const canvas = el('canvas', 'item-icon');
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const dpr = canvasDpr();
   canvas.width = canvas.height = size * dpr;
   canvas.style.width = canvas.style.height = `${size}px`;
   const ctx = canvas.getContext('2d');
@@ -53,7 +84,7 @@ function coinText(amount) {
 
 function iconCanvas(item, size) {
   const canvas = el('canvas', 'item-icon');
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const dpr = canvasDpr();
   canvas.width = canvas.height = size * dpr;
   canvas.style.width = canvas.style.height = `${size}px`;
   const ctx = canvas.getContext('2d');
@@ -62,11 +93,25 @@ function iconCanvas(item, size) {
   return canvas;
 }
 
+// A wide canvas for a gun, drawn as big as the box allows (the Armory cards).
+function weaponCanvas(item, w, h) {
+  const canvas = el('canvas', 'item-icon');
+  const dpr = canvasDpr();
+  canvas.width = w * dpr;
+  canvas.height = h * dpr;
+  canvas.style.width = `${w}px`;
+  canvas.style.height = `${h}px`;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(dpr, dpr);
+  drawItemIcon(ctx, item, w / 2, h / 2, Math.min(w, h * 1.6) * 0.92);
+  return canvas;
+}
+
 // A character portrait (outfit and gear on the player's own skin colour) on a small canvas.
 // `silhouette` draws it as a dark shape (a character whose level you haven't reached yet).
 function characterCanvas(id, size, color, silhouette = false) {
   const canvas = el('canvas', 'char-icon');
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const dpr = canvasDpr();
   canvas.width = canvas.height = size * dpr;
   canvas.style.width = canvas.style.height = `${size}px`;
   const ctx = canvas.getContext('2d');
@@ -124,14 +169,23 @@ class Menus {
     });
     this.lockerTab = 'hat';
     this.levelQueue = [];
+    this.uiScale = applyUiScale();
+    window.addEventListener('resize', () => { this.uiScale = applyUiScale(); });
     this.bindSettings();
     this.buildHowTo();
     this.refreshMenu();
     document.getElementById('menu-map-note').textContent =
-      `Every match drops you on a random map, never the same one twice in a row: ${Object.values(MAP_THEMES).map(t => t.name).join(', ')}. Each gets a brand new layout.`;
+      `${Object.keys(MAP_THEMES).length} map themes, a brand new layout every match and never the same theme twice in a row.`;
     window.addEventListener('keydown', e => {
-      if (e.code === 'KeyB' && (this.current === 'lobby' || this.current === 'locker')) this.tryEmote();
+      if (e.code === 'KeyB' && ['menu', 'lobby', 'locker'].includes(this.current)) this.tryEmote();
     });
+  }
+
+  // The weapon your character shows off in the lobby, from the Armory.
+  lobbyWeapon() {
+    const pick = this.game.settings.lobbyWeapon;
+    if (pick && WEAPONS[pick.id] && !WEAPONS[pick.id].secret && weaponTiers(pick.id).includes(pick.tier)) return pick;
+    return LOBBY_WEAPON_DEFAULT;
   }
 
   show(name) {
@@ -149,10 +203,13 @@ class Menus {
       }
       screen.classList.toggle('visible', show);
     }
+    // A soft swish when moving between menu pages (not for loading, results or in-match screens).
+    const quiet = ['loading', 'end', 'inventory', 'loot', 'pause'];
+    if (name && name !== this.current && this.current && !quiet.includes(name) && !quiet.includes(this.current)) Sound.play('screen');
     this.current = name;
     if (name === 'menu') this.refreshMenu();
     if (name === 'lobby') this.renderSkins();
-    if ((name === 'lobby' || name === 'locker') && !this.previewRunning) {
+    if (['menu', 'lobby', 'locker'].includes(name) && !this.previewRunning) {
       this.previewRunning = true;
       requestAnimationFrame(t => this.drawPreview(t));
     }
@@ -168,6 +225,7 @@ class Menus {
   renderPage(name) {
     if (name === 'locker') this.renderLocker();
     else if (name === 'shop') this.renderShop();
+    else if (name === 'armory') this.renderArmory();
     else if (name === 'challenges') this.renderChallenges();
     else if (name === 'pass') this.renderPass();
     else if (name === 'stats') this.renderStats();
@@ -180,14 +238,49 @@ class Menus {
   onClick(e) {
     const button = e.target.closest('[data-action]');
     if (!button) return;
+    if (button.disabled) return;
     Sound.unlock();
-    Sound.play('click');
     const action = button.dataset.action;
+    // A greyed-out button (can't afford it yet, level too low) wiggles, and still runs so the
+    // screen can say why.
+    if (button.classList.contains('disabled')) this.nudge(button);
+    Sound.play(action === 'play' || action === 'drop-in' ? 'playGo' : 'click');
     const game = this.game;
     if (game.online && game.online.handleAction(action, button)) return;
     switch (action) {
       case 'play':
+        game.prepareMatch();
+        break;
+      case 'characters':
         this.openLobby();
+        break;
+      case 'armory':
+        this.openPage('armory');
+        break;
+      case 'armory-pick':
+        this.armoryPick = button.dataset.id;
+        this.armoryTier = null;
+        this.renderArmory();
+        break;
+      case 'armory-tier':
+        this.armoryTier = Number(button.dataset.tier);
+        this.renderArmory();
+        break;
+      case 'armory-equip':
+        game.settings.lobbyWeapon = { id: this.armoryPick, tier: this.armoryTier };
+        game.saveSettings();
+        this.previewCharacter = null;
+        this.renderArmory();
+        break;
+      case 'boss-toggle':
+        game.settings.boss = !game.settings.boss;
+        game.saveSettings();
+        this.refreshMenu();
+        break;
+      case 'fair-toggle':
+        game.settings.fairTraits = !game.settings.fairTraits;
+        game.saveSettings();
+        this.refreshMenu();
         break;
       case 'drop-in':
         game.prepareMatch();
@@ -313,6 +406,13 @@ class Menus {
     else this.show(this.returnTo || 'menu');
   }
 
+  // A quick side-to-side shake for a button that can't be used yet.
+  nudge(node) {
+    node.classList.remove('nudge');
+    void node.offsetWidth;
+    node.classList.add('nudge');
+  }
+
   // ---- Main menu ----
 
   refreshMenu() {
@@ -335,6 +435,21 @@ class Menus {
       b.classList.toggle('selected', (b.dataset.value === 'on') === !!settings.fairTraits);
     });
     document.getElementById('fair-desc').textContent = settings.fairTraits ? FAIR_TRAITS_NOTE.on : FAIR_TRAITS_NOTE.off;
+    // The lobby's on/off switches.
+    const boss = document.getElementById('boss-toggle');
+    boss.classList.toggle('on', !!settings.boss);
+    boss.setAttribute('aria-pressed', String(!!settings.boss));
+    document.getElementById('boss-desc').hidden = !settings.boss;
+    const fair = document.getElementById('fair-toggle');
+    fair.classList.toggle('on', !!settings.fairTraits);
+    fair.setAttribute('aria-pressed', String(!!settings.fairTraits));
+    // Under your character: who you are and what you're holding.
+    const info = CHARACTERS[Progress.character()];
+    const weapon = this.lobbyWeapon();
+    document.getElementById('stage-name').textContent = info.name;
+    document.getElementById('stage-sub').textContent =
+      `${this.game.currentSkin().name} skin  |  ${RARITIES[weapon.tier].name} ${WEAPONS[weapon.id].name}`;
+    document.getElementById('stage-name').style.setProperty('--accent', info.color);
     document.querySelectorAll('[data-action="quality"]').forEach(b => {
       b.classList.toggle('selected', b.dataset.value === (settings.quality || 'high'));
     });
@@ -372,6 +487,15 @@ class Menus {
     track.append(fill);
     const coins = el('span', 'coin-count');
     coins.append(coinText(p.coins));
+    if (node.classList.contains('profile-chip')) {
+      // The lobby's top-left chip: badge, level and XP bar stacked, then coins.
+      const col = el('div', 'profile-col');
+      const row = el('div', 'profile-row');
+      row.append(el('span', 'profile-level', `Level ${p.level}`), el('span', 'xp-text', `${p.xp.toLocaleString()} / ${xpToNext(p.level).toLocaleString()} XP`));
+      col.append(row, track);
+      node.append(el('span', 'level-badge', String(p.level)), col, coins);
+      return;
+    }
     node.append(el('span', 'level-badge', String(p.level)), track, el('span', 'xp-text', `${p.xp} / ${xpToNext(p.level)} XP`), coins);
   }
 
@@ -444,7 +568,7 @@ class Menus {
   howToGet(id, skin = null) {
     if (skin && skin.unlock) return `${skin.unlock.text} (${Math.min(this.game.best[skin.unlock.stat], skin.unlock.value)}/${skin.unlock.value})`;
     const tier = PASS_REWARDS.find(r => r.item === id);
-    if (tier) return `Reward track tier ${tier.tier}`;
+    if (tier) return `Battle Pass tier ${tier.tier}`;
     const item = COSMETIC_BY_ID[id];
     return item && item.price ? `Shop, ${item.price} coins` : 'Locked';
   }
@@ -452,7 +576,7 @@ class Menus {
   cosmeticCard(item) {
     const card = el('button', 'cosmetic-card');
     card.style.setProperty('--rarity', RARITIES[item.rarity || 0].color);
-    if (item.id) card.append(cosmeticCanvas(item, 76));
+    if (item.id) card.append(cosmeticCanvas(item, 92));
     else card.append(el('div', 'coin-pile', '-'));
     card.append(el('span', 'cosmetic-name', item.name));
     if (item.id) card.append(el('span', 'cosmetic-sub', `${RARITIES[item.rarity || 0].name} ${COSMETIC_TYPES[item.type].single}`));
@@ -494,7 +618,7 @@ class Menus {
       card.classList.toggle('premium', !!info.premium);
       card.classList.toggle('level-locked', !owned && !reached);
       card.classList.toggle('buyable', Progress.canBuyCharacter(id));
-      card.append(characterCanvas(id, 76, this.game.currentSkin().color, !owned && !reached), el('span', 'cosmetic-name', info.name));
+      card.append(characterCanvas(id, 84, this.game.currentSkin().color, !owned && !reached), el('span', 'cosmetic-name', info.name));
       const traits = el('div', 'char-traits-mini');
       traits.append(el('span', 'trait-good', `+ ${info.strength}`));
       if (info.bonus) traits.append(el('span', 'trait-good', `+ Bonus: ${info.bonus}`));
@@ -560,6 +684,86 @@ class Menus {
     this.setCoins('shop-coins', true);
   }
 
+  // ---- Armory ----
+
+  // Every gun, large, with its stats at each rarity. One can be picked to hold in the lobby.
+  renderArmory() {
+    const ids = Object.keys(WEAPONS).filter(id => !WEAPONS[id].secret);
+    const lobby = this.lobbyWeapon();
+    if (!this.armoryPick || !ids.includes(this.armoryPick)) this.armoryPick = lobby.id;
+    const id = this.armoryPick;
+    const tiers = weaponTiers(id);
+    if (!tiers.includes(this.armoryTier)) this.armoryTier = id === lobby.id ? lobby.tier : tiers[tiers.length - 1];
+    const tier = this.armoryTier;
+    const w = WEAPONS[id];
+
+    const grid = document.getElementById('armory-grid');
+    grid.replaceChildren();
+    for (const wid of ids) {
+      const info = WEAPONS[wid];
+      const top = weaponTiers(wid);
+      const show = wid === id ? tier : top[top.length - 1];
+      const card = el('button', 'cosmetic-card weapon-card-big');
+      card.dataset.action = 'armory-pick';
+      card.dataset.id = wid;
+      card.style.setProperty('--rarity', RARITIES[show].color);
+      card.classList.toggle('selected', wid === id);
+      card.classList.toggle('equipped', wid === lobby.id);
+      card.append(weaponCanvas(createWeaponItem(wid, show), 140, 92), el('span', 'cosmetic-name', info.name));
+      const span = info.ultimate ? 'Mythic only' : `${RARITIES[top[0]].name} to ${RARITIES[top[top.length - 1]].name}`;
+      card.append(el('span', 'cosmetic-sub', span));
+      if (wid === lobby.id) card.append(el('span', 'cosmetic-badge', 'In Lobby'));
+      grid.append(card);
+    }
+
+    // The detail panel: big model, rarity tabs, stat bars.
+    const canvas = document.getElementById('armory-preview');
+    const dpr = canvasDpr();
+    canvas.width = Math.round(canvas.clientWidth * dpr) || 300;
+    canvas.height = Math.round(canvas.clientHeight * dpr) || 200;
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const color = RARITIES[tier].color;
+    const glow = ctx.createRadialGradient(canvas.width / 2, canvas.height / 2, 4, canvas.width / 2, canvas.height / 2, canvas.width * 0.5);
+    glow.addColorStop(0, `${color}88`);
+    glow.addColorStop(1, `${color}00`);
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    drawItemIcon(ctx, createWeaponItem(id, tier), canvas.width / 2, canvas.height / 2, Math.min(canvas.width, canvas.height * 1.6) * 0.78);
+
+    const name = document.getElementById('armory-name');
+    name.replaceChildren(el('span', 'armory-rarity', RARITIES[tier].name), document.createTextNode(w.name));
+    name.style.setProperty('--rarity', color);
+    const tabs = document.getElementById('armory-rarities');
+    tabs.replaceChildren();
+    for (const t of tiers) {
+      const tab = el('button', `tab rarity-tab${t === tier ? ' selected' : ''}`, RARITIES[t].name);
+      tab.dataset.action = 'armory-tier';
+      tab.dataset.tier = t;
+      tab.style.setProperty('--rarity', RARITIES[t].color);
+      tabs.append(tab);
+    }
+    const stats = getWeaponStats(id, tier);
+    const bars = document.getElementById('armory-stats');
+    bars.replaceChildren();
+    for (const bar of STAT_BARS) {
+      const row = el('div', 'stat-bar');
+      const track = el('div', 'bar-track');
+      const fill = el('span', 'bar-fill');
+      fill.style.width = `${clamp(bar.value(stats) / bar.max, 0.04, 1) * 100}%`;
+      fill.style.background = color;
+      track.append(fill);
+      row.append(el('span', '', bar.label), track, el('span', 'bar-value', String(bar.text(stats))));
+      bars.append(row);
+    }
+    document.getElementById('armory-role').textContent = w.role;
+    const equip = document.getElementById('armory-equip');
+    const shown = lobby.id === id && lobby.tier === tier;
+    equip.textContent = shown ? 'Shown in Lobby' : 'Show in Lobby';
+    equip.classList.toggle('disabled', shown);
+    equip.disabled = shown;
+  }
+
   // ---- Challenges ----
 
   renderChallenges() {
@@ -608,7 +812,7 @@ class Menus {
       card.style.setProperty('--rarity', item ? RARITIES[item.rarity].color : '#ffc531');
       card.append(el('span', 'pass-tier-number', `Tier ${r.tier}`));
       if (item) {
-        card.append(cosmeticCanvas(item, 72), el('span', 'cosmetic-name', item.name), el('span', 'cosmetic-sub', COSMETIC_TYPES[item.type].single));
+        card.append(cosmeticCanvas(item, 124), el('span', 'cosmetic-name', item.name), el('span', 'cosmetic-sub', COSMETIC_TYPES[item.type].single));
       } else {
         const pile = el('div', 'coin-pile');
         pile.append(el('span', 'coin'));
@@ -623,7 +827,17 @@ class Menus {
       }
       row.append(card);
     }
-    if (current) requestAnimationFrame(() => { row.scrollLeft = current.offsetLeft - row.clientWidth / 2 + current.clientWidth / 2; });
+    if (current) {
+      // Centre the current tier. Measured against the row itself so it works at any UI scale.
+      const centre = () => {
+        const scale = row.getBoundingClientRect().width / (row.offsetWidth || 1) || 1;
+        const off = (current.getBoundingClientRect().left - row.getBoundingClientRect().left) / scale + row.scrollLeft;
+        row.scrollLeft = off - row.clientWidth / 2 + current.clientWidth / 2;
+      };
+      centre();
+      requestAnimationFrame(centre);
+      setTimeout(centre, 60);
+    }
   }
 
   // ---- Stats ----
@@ -677,6 +891,7 @@ class Menus {
   openLobby() {
     this.returnTo = 'menu';
     this.show('lobby');
+    this.setCoins('lobby-coins');
     this.renderCharacters();
     this.renderSkins();
     document.getElementById('lobby-info').textContent =
@@ -711,6 +926,7 @@ class Menus {
     const color = this.game.currentSkin().color;
     const current = Progress.character();
     const shown = this.charFocus && CHARACTERS[this.charFocus] ? this.charFocus : current;
+    this.setCoins('lobby-coins');
     for (const [gridId, traitsId, size] of [['char-grid', 'char-traits', 56], ['mp-char-grid', 'mp-char-traits', 44]]) {
       const grid = document.getElementById(gridId);
       if (!grid) continue;
@@ -826,47 +1042,80 @@ class Menus {
   // A big, bouncing copy of your character with the chosen skin and cosmetics.
   // The lobby and the Locker share it; the Locker shows the glider or melee skin when that tab is open.
   drawPreview(now) {
-    if (this.current !== 'lobby' && this.current !== 'locker') {
+    if (!['menu', 'lobby', 'locker'].includes(this.current)) {
       this.previewRunning = false;
       return;
     }
     requestAnimationFrame(t => this.drawPreview(t));
+    const stage = this.current === 'menu';
     const locker = this.current === 'locker';
-    const canvas = document.getElementById(locker ? 'locker-preview' : 'skin-preview');
+    const canvas = document.getElementById(stage ? 'menu-preview' : locker ? 'locker-preview' : 'skin-preview');
+    // Keep the canvas's pixels matched to its size on screen, so it stays sharp at any scale.
+    const dpr = canvasDpr();
+    const w = Math.round(canvas.clientWidth * dpr);
+    const h = Math.round(canvas.clientHeight * dpr);
+    if (!w || !h) return;
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
     const ctx = canvas.getContext('2d');
     const skin = this.game.currentSkin();
+    const weapon = this.lobbyWeapon();
     if (!this.previewCharacter) {
-      this.previewCharacter = new Character('You', 0, 0, skin.color, true);
-      this.previewCharacter.inventory.add(createWeaponItem('rifle', 4));
+      this.previewCharacter = new Character('You', 0, 0, skin.color, false);
+      this.previewCharacter.inventory.add(createWeaponItem(weapon.id, weapon.tier));
     }
     const ch = this.previewCharacter;
+    const held = ch.inventory.weapons[0];
+    if (!held || held.weaponId !== weapon.id || held.tier !== weapon.tier) ch.inventory.weapons[0] = createWeaponItem(weapon.id, weapon.tier);
     const t = now / 1000;
-    ch.character = this.charFocus && CHARACTERS[this.charFocus] ? this.charFocus : Progress.character();
+    ch.character = !stage && this.charFocus && CHARACTERS[this.charFocus] ? this.charFocus : Progress.character();
     ch.color = skin.color;
     ch.pattern = skin.pattern || null;
     ch.cosmetics = this.game.playerCosmetics();
     const meleeId = Progress.equipped('melee') || 'hatchet';
     if (ch.inventory.melee.meleeId !== meleeId) ch.inventory.melee = createMeleeItem(meleeId);
     ch.inventory.active = locker && this.lockerTab === 'melee' ? MELEE_SLOT : 0;
+    const size = Math.min(canvas.width, canvas.height);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (stage) {
+      // The lobby: standing still and idling, turning slowly to show off the outfit and weapon.
+      ch.aim = -0.25 + Math.sin(t * 0.55) * 0.6 + Math.sin(t * 1.3) * 0.06;
+      ch.vx = 0;
+      ch.walkPhase = 0;
+      const shot = (t % 5.2) / 0.2;
+      ch.recoil = shot < 1 ? 1 - shot : 0;
+      const breathe = 1 + Math.sin(t * 2.1) * 0.015;
+      ctx.translate(canvas.width / 2 - size * 0.07, canvas.height * 0.74);
+      // A soft round shadow on the ground under the character.
+      ctx.fillStyle = 'rgba(20, 16, 34, 0.35)';
+      ctx.beginPath();
+      ctx.ellipse(0, size * 0.03, size * 0.2, size * 0.075, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.scale((size / 100) * 0.66 * breathe, (size / 100) * 0.66 * breathe);
+      ch.draw(ctx, t);
+      return;
+    }
     ch.aim = Math.sin(t * 0.8) * 0.9 + 0.3;
     ch.vx = 100;
     ch.walkPhase = t * 6;
     // Every few seconds the preview fires a shot, so you can see the recoil pose.
     const shot = (t % 2.6) / 0.18;
     ch.recoil = ch.inventory.active === 0 && shot < 1 ? 1 - shot : 0;
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.fillStyle = '#d6ecc4';
-    circlePath(ctx, canvas.width / 2, canvas.height / 2 + 10, canvas.width * 0.42);
+    circlePath(ctx, canvas.width / 2, canvas.height / 2 + size * 0.04, size * 0.42);
     ctx.fill();
+    const k = size / 260;
     if (locker && this.lockerTab === 'glider') {
-      ctx.translate(canvas.width / 2, canvas.height / 2 + 70);
-      ctx.scale(1.5, 1.5);
+      ctx.translate(canvas.width / 2, canvas.height / 2 + 70 * k);
+      ctx.scale(1.5 * k, 1.5 * k);
       drawGlider(ctx, { x: 0, y: 0, altitude: 0.35, walkPhase: 0, color: skin.color, cosmetics: ch.cosmetics }, t);
       return;
     }
-    ctx.translate(canvas.width / 2 - 10, canvas.height / 2 + 10);
-    ctx.scale(3.0, 3.0);
+    ctx.translate(canvas.width / 2 - 10 * k, canvas.height / 2 + 10 * k);
+    ctx.scale(3.0 * k, 3.0 * k);
     ch.draw(ctx, t);
   }
 
