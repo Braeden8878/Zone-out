@@ -201,7 +201,10 @@ class DevPanel {
     }
     const kill = el('button', 'btn btn-tiny btn-secondary', 'Kill all bots');
     kill.addEventListener('click', () => this.run({ op: 'killBots' }));
-    panel.append(kill);
+    // For trying reboots (and, online, the host's End Match): you go out like a storm elimination.
+    const out = el('button', 'btn btn-tiny btn-secondary', 'Eliminate me');
+    out.addEventListener('click', () => this.run({ op: 'eliminateSelf' }));
+    panel.append(kill, out);
 
     this.mount(panel);
     this.updateNote();

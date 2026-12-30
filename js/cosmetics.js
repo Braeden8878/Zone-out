@@ -91,6 +91,7 @@ const HAT_DRAW = {
     ctx.lineWidth = 4;
     circlePath(ctx, 0, 0, r * 0.5);
     ctx.stroke();
+    if (ctx.isToon) return;
     ctx.fillStyle = 'rgba(255, 255, 255, 0.25)';
     ctx.beginPath();
     ctx.ellipse(-r * 0.2, -r * 0.2, r * 0.18, r * 0.1, -0.6, 0, TAU);
@@ -566,10 +567,10 @@ function drawCosmeticIcon(ctx, item, size, time = performance.now() / 1000) {
     const r = 22;
     ctx.translate(item.type === 'backpack' ? -8 : 0, 0);
     ctx.scale(1.6, 1.6);
-    if (item.type === 'backpack') BACKPACK_DRAW[item.id](ctx, r, time, true);
-    circlePath(ctx, 0, 0, r);
-    fillStroke(ctx, '#ffd23f', 3);
-    if (item.type === 'hat') HAT_DRAW[item.id](ctx, r, -0.6, time);
+    const toon = toonOn(ctx, 'live', 1);
+    if (item.type === 'backpack') BACKPACK_DRAW[item.id](toon, r, time, true);
+    drawCharacterBody(toon, r, '#ffd23f', null, time);
+    if (item.type === 'hat') HAT_DRAW[item.id](toon, r, -0.6, time);
   } else if (item.type === 'glider') {
     ctx.translate(0, 58);
     ctx.scale(1.15, 1.15);

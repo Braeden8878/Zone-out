@@ -137,7 +137,7 @@ function drawUltimateDrops(ctx, world, view) {
 }
 
 function drawUltimateCrate(ctx, x, y, opened, time) {
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
+  ctx.fillStyle = plainShadow(0.25);
   ctx.fillRect(x - 30, y - 18, 66, 50);
   roundRectPath(ctx, x - 34, y - 26, 68, 52, 8);
   fillStroke(ctx, opened ? '#2a1a2e' : '#24192c', 3.5);

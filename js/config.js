@@ -47,6 +47,8 @@ const CONFIG = {
   botVsBotDamage: 0.28,
   // The most a burst of hits can shove someone (px/s of knockback); blasts and gravity are separate.
   maxHitShove: 420,
+  // Hits of at least this much damage make both sides hang still for a few frames.
+  bigHit: 28,
   // Shooting gives away your position, even from inside a bush.
   revealTime: 1.5,
   // Named locations sit on a jittered grid so they are always spread across the map.
@@ -744,6 +746,34 @@ const SQUAD_MODES = {
   solo: { name: 'Solo', size: 1, teams: 0, desc: 'Every player for themselves: you against 30 bots.' },
   duos: { name: 'Duos', size: 2, teams: 16, desc: 'You and a bot partner against 15 other pairs. Get knocked down and your partner can revive you.' },
   squads: { name: 'Squads', size: 4, teams: 8, desc: 'You and 3 bot teammates against 7 other squads of four. Ping with Q or middle mouse.' },
+};
+
+// Reboots (Duos and Squads, reboot.js): bring eliminated teammates back at a Reboot Station.
+const REBOOT = {
+  // Stations per match, at least this far apart, each placed this far (min, max) from a named location.
+  stations: 6,
+  minSpacing: 1500,
+  nearLocation: [240, 420],
+  // No building closer than this to a station.
+  clearance: 110,
+  // A dropped card lasts this long on the ground; walk this close to pick it up.
+  cardLife: 90,
+  pickupRange: 60,
+  // Stand this close to a station and hold E this long. Getting hit starts it over.
+  range: 110,
+  time: 6,
+  // Seconds before a station can be used again.
+  cooldown: 40,
+  // Every station shuts down when the storm reaches this phase (0 is the first circle).
+  closesAtPhase: 3,
+  // Coming back: this much health, no shield, just your melee weapon, and a moment of safety.
+  health: 100,
+  protect: 3,
+  // Bots only go for cards and stations when no enemy is this close and nobody is shooting at
+  // them, look this far for a card, and wait at most this long for a station to recharge.
+  botSafeRange: 520,
+  botCardSearch: 1600,
+  botMaxWait: 15,
 };
 
 // Team play (Duos and Squads).

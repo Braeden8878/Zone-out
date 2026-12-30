@@ -189,6 +189,7 @@ class Menus {
   }
 
   show(name) {
+    if (name === 'settings') this.refreshMenu();
     // The old screen fades and shrinks away while the new one pops in.
     for (const [key, screen] of Object.entries(this.screens)) {
       const show = key === name;
@@ -316,7 +317,9 @@ class Menus {
         break;
       case 'quality':
         game.settings.quality = button.dataset.value;
+        game.settings.qualityChosen = true;
         game.saveSettings();
+        game.resize();
         this.refreshMenu();
         break;
       case 'howto':
@@ -451,8 +454,13 @@ class Menus {
       `${this.game.currentSkin().name} skin  |  ${RARITIES[weapon.tier].name} ${WEAPONS[weapon.id].name}`;
     document.getElementById('stage-name').style.setProperty('--accent', info.color);
     document.querySelectorAll('[data-action="quality"]').forEach(b => {
-      b.classList.toggle('selected', b.dataset.value === (settings.quality || 'high'));
+      b.classList.toggle('selected', b.dataset.value === (settings.quality || 'auto'));
     });
+    const qualityNow = document.getElementById('quality-now');
+    const level = GRAPHICS_LEVELS[this.game.graphicsLevel()];
+    if (qualityNow) qualityNow.textContent = `Now: ${level.label}`;
+    const paused = Object.keys(GFX_FEATURES).length - level.fx.length;
+    document.getElementById('gfx-note').textContent = paused ? `${paused} of these are resting at the current quality level, even if switched on.` : 'Each one can be switched off on its own.';
     const best = this.game.best;
     const rows = [
       ['Matches', best.matches],
@@ -1210,6 +1218,14 @@ class Menus {
   bindSettings() {
     const settings = this.game.settings;
     const fps = document.getElementById('show-fps');
+    document.querySelectorAll('input[data-gfx]').forEach(box => {
+      box.checked = settings[box.dataset.gfx] !== false;
+      box.addEventListener('change', () => {
+        settings[box.dataset.gfx] = box.checked;
+        this.game.saveSettings();
+        Sound.play('click');
+      });
+    });
     document.querySelectorAll('input[data-setting]').forEach(slider => {
       const key = slider.dataset.setting;
       const bus = slider.dataset.bus;
@@ -1646,9 +1662,52 @@ class Menus {
 
   // ---- Results ----
 
+  // Your character above the results: hopping and laughing after a win, glum after a loss.
+  drawEndCharacter(now) {
+    if (this.current !== 'end') {
+      this.endRunning = false;
+      return;
+    }
+    requestAnimationFrame(t => this.drawEndCharacter(t));
+    const canvas = document.getElementById('end-character');
+    const dpr = canvasDpr();
+    const w = Math.round(canvas.clientWidth * dpr);
+    const h = Math.round(canvas.clientHeight * dpr);
+    if (!w || !h) return;
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+    const skin = this.game.currentSkin();
+    if (!this.endCharacter) this.endCharacter = new Character('You', 0, 0, skin.color, false);
+    const ch = this.endCharacter;
+    const won = this.endMood === 'victory';
+    const t = now / 1000;
+    ch.color = skin.color;
+    ch.pattern = skin.pattern || null;
+    ch.character = Progress.character();
+    ch.cosmetics = this.game.playerCosmetics();
+    ch.inventory.melee = ch.inventory.melee.meleeId === (Progress.equipped('melee') || 'hatchet') ? ch.inventory.melee : createMeleeItem(Progress.equipped('melee') || 'hatchet');
+    ch.mood = this.endMood;
+    ch.aim = Math.PI / 2 + Math.sin(t * (won ? 5 : 0.8)) * (won ? 0.22 : 0.1);
+    // Each landing of the victory hop squashes a little.
+    const hop = won ? Math.abs(Math.sin(t * 5)) : 0;
+    ch.squash = won && hop < 0.2 ? 1 : 0;
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    const k = h / 104;
+    ctx.translate(w / 2, h * 0.56);
+    ctx.scale(k, k);
+    ch.y = -hop * 9;
+    ch.draw(ctx, t);
+  }
+
+
   showEnd(result, newBest) {
     // In Duos and Squads the placement is your team's.
     const team = result.mode && result.mode !== 'Solo';
+    this.endMood = result.won ? 'victory' : 'low';
     document.getElementById('end-title').textContent = result.won ? (team ? 'Your Team Wins!' : 'Last One Standing!') : 'Zoned Out';
     document.getElementById('end-title').classList.toggle('won', result.won);
     document.getElementById('end-sub').textContent = result.won
@@ -1675,6 +1734,10 @@ class Menus {
     }
     this.show('end');
     if (result.progress) this.animateXp(result.progress);
+    if (!this.endRunning) {
+      this.endRunning = true;
+      requestAnimationFrame(t => this.drawEndCharacter(t));
+    }
   }
 
   // ---- Results: XP breakdown, then the bar fills, with a popup for every level gained ----

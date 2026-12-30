@@ -165,9 +165,12 @@ function createServerMatch(opts) {
     if (Array.isArray(a) && a[0] && typeof a[0].x === 'number') return [a[0].x, a[0].y];
     return null;
   };
-  game.effects = new Proxy({}, {
+  // Put in place after setupMatch, which gives the game a plain Effects of its own.
+  const effectsRelay = new Proxy({}, {
     get(target, name) {
       if (name === 'high') return true;
+      // Each browser moves its own particles along, and draws its own tracers and footsteps.
+      if (name === 'update' || name === 'tracerFade' || name === 'footstep') return () => {};
       if (name === 'cull') return null;
       if (name === 'isCulled') return () => false;
       if (typeof Effects.prototype[name] !== 'function') return undefined;
@@ -250,8 +253,50 @@ function createServerMatch(opts) {
   };
   const baseUpdate = Character.prototype.update;
   Character.prototype.update = function (world, dt) {
-    return game.withCtx(this.humanId !== undefined ? this : game.ctx, () => baseUpdate.call(this, world, dt));
+    if (this.brain) {
+      if (this.brain.resting) return;
+      dt = Math.max(dt, this.brain.owed || 0);
+      this.brain.owed = 0;
+    }
+    game.withCtx(this.humanId !== undefined ? this : game.ctx, () => baseUpdate.call(this, world, dt));
   };
+
+  // Bots nobody can see take one bigger turn about seven times a second instead of twenty small
+  // ones, and think a little less often. Everything near a player runs in full.
+  const FAR_TURN = 0.14;
+  const baseMove = Character.prototype.move;
+  Character.prototype.move = function (world, dirX, dirY, dt) {
+    // Bigger turns still walk in small steps, so nobody slips through a wall.
+    const steps = this.brain ? Math.ceil(dt / 0.08) : 1;
+    for (let i = 0; i < steps; i++) baseMove.call(this, world, dirX, dirY, dt / steps);
+  };
+  const baseUpdateBot = updateBot;
+  updateBot = (world, bot, dt) => {
+    const brain = bot.brain;
+    brain.owed = (brain.owed === undefined ? -FAR_TURN * (bot.netTurn % 4) / 4 : brain.owed) + dt;
+    brain.resting = bot.netFar && brain.owed < FAR_TURN;
+    if (brain.resting) return;
+    bot.netMoved = true;
+    const before = brain.thinkTimer;
+    baseUpdateBot(world, bot, Math.max(dt, brain.owed));
+    if (bot.netFar && brain.thinkTimer > before) brain.thinkTimer += 0.2;
+  };
+  // What only a browser shows.
+  updateDoors = () => {};
+  updateRoofs = () => {};
+
+  // Which bots are far from every player and from what every player is looking at.
+  function markFar() {
+    const spots = [];
+    for (const [id, ch] of byHuman) {
+      if (ch.alive) spots.push([ch.x, ch.y]);
+      if (views.has(id)) spots.push(views.get(id));
+    }
+    const near = NET.nearRange * NET.nearRange;
+    for (const ch of game.characters) {
+      if (ch.humanId === undefined) ch.netFar = !spots.some(([x, y]) => distSq(x, y, ch.x, ch.y) < near);
+    }
+  }
 
   // Walls, crates and doors that break or open are sent as small change records, one per
   // obstacle (`mapChanges`), since every browser builds the same map from the seed.
@@ -293,8 +338,10 @@ function createServerMatch(opts) {
   game.setupMatch(opts.themeId, opts.difficulty, false, opts.seed);
   game.mapChanges = [];
   game.map.obstacles.forEach((ob, i) => { ob.netIndex = i; });
+  game.characters.forEach((ch, i) => { ch.netTurn = i; });
   game.humanTeams = new Set(game.characters.filter(c => c.humanId !== undefined).map(c => c.team));
   const enc = new NetEncoder(game);
+  game.effects = effectsRelay;
   // Start the "already sent" record from the state everyone gets in full when they join.
   enc.encode(false);
 
@@ -306,6 +353,11 @@ function createServerMatch(opts) {
   const inputs = new Map();
   const acks = new Map();
   const views = new Map();
+  // Seconds of movement each player may still use (see step), and when their last input arrived.
+  const credit = new Map();
+  const heardAt = new Map();
+  let stepCount = 0;
+  let steppedAt = performance.now();
 
   function applyInput(ch, msg, dt) {
     Input.keys = new Set(Array.isArray(msg.k) ? msg.k : []);
@@ -338,25 +390,44 @@ function createServerMatch(opts) {
 
     input(id, msg) {
       const list = inputs.get(id) || [];
-      if (list.length < 40) list.push(msg);
+      if (list.length < 90) list.push(msg);
+      heardAt.set(id, performance.now());
       inputs.set(id, list);
       if (Array.isArray(msg.v) && msg.v.length === 2) views.set(id, [Number(msg.v[0]) || 0, Number(msg.v[1]) || 0]);
     },
 
     step(dt) {
+      const now = performance.now();
+      const passed = Math.min(NET.maxHeld, (now - steppedAt) / 1000);
+      steppedAt = now;
       for (const [id, ch] of byHuman) {
         const list = inputs.get(id);
-        if (!list || !list.length) continue;
-        let budget = 0.25;
-        for (const msg of list) {
-          const mdt = clamp(Number(msg.dt) || 0, 0, 0.1);
-          if (budget <= 0) break;
-          budget -= mdt;
-          if (ch.alive) applyInput(ch, msg, mdt);
-          acks.set(id, msg.s);
+        // Players may move for as long as real time has passed, no longer (so speeding up a browser's
+        // clock gains nothing). What a bad connection or a busy server held up is saved and played
+        // when it can be: throwing it away would pull that player back.
+        let left = Math.min(NET.maxHeld, (credit.get(id) || 0) + passed * 1.1);
+        if (list && list.length) {
+          let used = 0;
+          while (used < list.length && left > 0) {
+            const msg = list[used++];
+            const mdt = clamp(Number(msg.dt) || 0, 0, 0.1);
+            left -= mdt;
+            if (ch.alive) applyInput(ch, msg, mdt);
+            acks.set(id, msg.s);
+          }
+          list.splice(0, used);
+          // Still far behind after all that: skip ahead once, instead of playing late from here on.
+          let owed = list.reduce((sum, msg) => sum + (Number(msg.dt) || 0), 0);
+          while (owed > 0.3) {
+            const msg = list.shift();
+            owed -= Number(msg.dt) || 0;
+            acks.set(id, msg.s);
+          }
         }
-        list.length = 0;
+        credit.set(id, left);
       }
+      stepCount++;
+      if (stepCount % 5 === 1) markFar();
       game.update(dt);
       for (const ch of byHuman.values()) devStep(game, ch);
     },
@@ -403,7 +474,12 @@ function createServerMatch(opts) {
             if (isSecretItem(w)) mine.push(JSON.stringify(['secret', i, w.weaponId, w.tier, w.ammoInMag, w.reserve]));
           });
         }
-        out.set(id, `{"t":"s","time":${netRound(game.time)},"ack":${acks.get(id) || 0},"d":${delta},"e":[${events.join(',')}],"p":[${mine.join(',')}]}`);
+        // Exactly where you are and how fast you're going once the inputs up to `ack` are played, for
+        // your browser to redo the ones after it (see reconcile in online.js). `h` is how long that
+        // last input waited here, so ping doesn't count it.
+        const at = ch ? [ch.x, ch.y, ch.vx, ch.vy, ch.kbx, ch.kby].map(v => Math.round(v * 100) / 100) : [];
+        const held = heardAt.has(id) ? Math.round(performance.now() - heardAt.get(id)) : 0;
+        out.set(id, `{"t":"s","time":${Math.round(game.time * 1000) / 1000},"ack":${acks.get(id) || 0},"h":${held},"me":[${at.join(',')}],"d":${delta},"e":[${events.join(',')}],"p":[${mine.join(',')}]}`);
       }
       shared.length = 0;
       personal.clear();

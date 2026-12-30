@@ -267,7 +267,7 @@ function drawLootBoxes(ctx, world, view, viewer) {
     ctx.save();
     ctx.translate(box.x, box.y + (1 - pop) * -30);
     ctx.scale(0.6 + pop * 0.4, 0.6 + pop * 0.4);
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
+    ctx.fillStyle = plainShadow(0.22);
     ctx.beginPath();
     ctx.ellipse(2, 15, 20, 7, 0, 0, TAU);
     ctx.fill();

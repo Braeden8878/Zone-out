@@ -15,12 +15,12 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { WebSocketServer } = require('./ws');
+const badnet = require('./badnet');
 const { createSandbox, GAME_DIR } = require('./sandbox');
 
 const PORT = Number(process.env.PORT) || Number(process.argv[2]) || 8080;
 const HOST = process.env.HOST || '0.0.0.0';
 const MAX_PLAYERS = 8;
-const PROTOCOL = 2;
 
 // ---- Dev controls password ----
 
@@ -52,10 +52,13 @@ function checkDevPassword(ip, password) {
 
 // The game's own tables, for checking what lobbies ask for.
 const GAME = createSandbox();
+const PROTOCOL = GAME.NET.protocol;
 // Server updates per second: netcode.js's tickRate (20, light enough for a free hosting plan), or
 // ZONE_OUT_TICK_RATE on a server with CPU to spare (30 is a little smoother).
 const TICK_RATE = Math.min(60, Math.max(10, Number(process.env.ZONE_OUT_TICK_RATE) || GAME.NET.tickRate));
-const TICK = 1 / TICK_RATE;
+// The levels a match can slow its updates to on a busy host, and the longest step the rules take.
+const RATES = [TICK_RATE, ...[20, 15, 12, 10].filter(r => r < TICK_RATE)];
+const MAX_STEP = 0.13;
 const MODES = ['solo', 'duos', 'squads'];
 
 // ---- Static files ----
@@ -133,7 +136,9 @@ function cleanLooks(hello) {
 }
 
 function send(player, msg) {
-  if (player.socket && player.socket.open) player.socket.send(typeof msg === 'string' ? msg : JSON.stringify(msg));
+  const text = typeof msg === 'string' ? msg : JSON.stringify(msg);
+  const socket = player.socket;
+  if (socket && socket.open) socket.send(text);
 }
 
 function teamSlots(lobby) {
@@ -227,10 +232,29 @@ class MatchRunner {
     this.ended = false;
     this.endSent = false;
     this.running = true;
-    this.last = process.hrtime.bigint();
-    this.acc = 0;
+    this.last = performance.now();
+    this.due = this.last;
+    this.rate = TICK_RATE;
+    this.pace = { at: performance.now(), sent: 0, good: 0, needGood: 4 };
     for (const p of this.players) this.sendStart(p);
+    this.health = { at: performance.now(), ticks: 0, busy: 0, worst: 0, time: this.match.world.time };
     this.loop();
+  }
+
+  // How the server is keeping up, once a second: sent to the players (the N panel shows it).
+  reportHealth(ms) {
+    const h = this.health;
+    h.ticks++;
+    h.busy += ms;
+    h.worst = Math.max(h.worst, ms);
+    const now = performance.now();
+    const secs = (now - h.at) / 1000;
+    if (secs < 1) return;
+    const time = this.match.world.time;
+    const round = (v, d = 10) => Math.round(v * d) / d;
+    const msg = { t: 'sv', rate: round(h.ticks / secs), goal: this.rate, tick: round(h.busy / h.ticks, 100), worst: round(h.worst), speed: round((time - h.time) / secs, 100) };
+    this.health = { at: now, ticks: 0, busy: 0, worst: 0, time };
+    for (const p of this.players) send(p, msg);
   }
 
   info(player) {
@@ -239,6 +263,7 @@ class MatchRunner {
       t: 'start', themeId: this.themeId, seed: this.seed, mode: this.lobby.settings.mode,
       difficulty: this.lobby.settings.difficulty, boss: !!this.lobby.settings.boss, modifier: w.modifier || 'none',
       you: this.match.netIdOf(player.id), time: w.time, host: this.lobby.hostId === player.id,
+      tick: TICK_RATE,
     };
   }
 
@@ -252,24 +277,56 @@ class MatchRunner {
 
   loop() {
     if (!this.running) return;
-    const now = process.hrtime.bigint();
-    this.acc += Number(now - this.last) / 1e9;
-    this.last = now;
-    // Catch up if the timer was late, but never spiral: at most 3 ticks at once.
-    let steps = 0;
-    while (this.acc >= TICK && steps < 3) {
-      this.acc -= TICK;
-      steps++;
-      this.tick();
+    const now = performance.now();
+    if (now >= this.due - 1) {
+      // Updates follow a fixed beat, so a timer that fires a little late doesn't push back the rest.
+      const every = 1000 / this.rate;
+      this.due = now - this.due > every ? now + every : this.due + every;
+      // When the server is late, the match takes a longer step instead of losing the time: fewer
+      // updates, but never slow motion. Only a long freeze (over half a second) is let go.
+      const passed = Math.min((now - this.last) / 1000, 0.5);
+      this.last = now;
+      const steps = Math.max(1, Math.ceil(passed / MAX_STEP));
+      badnet.work(() => this.tick(passed / steps, steps));
+      this.keepPace();
     }
-    if (this.acc > TICK * 3) this.acc = 0;
-    const wait = Math.max(1, (TICK - this.acc) * 1000);
-    this.timer = setTimeout(() => this.loop(), wait);
+    this.timer = setTimeout(() => this.loop(), Math.max(1, this.due - performance.now()));
   }
 
-  tick() {
+  // Finds the most updates a second this host can send evenly. An overloaded host (a free plan's
+  // share of a CPU runs out mid-second) sends in bursts, which looks far worse than fewer, evenly
+  // spaced updates. Drops a level when updates keep coming late, and tries the next one up after a
+  // while without trouble, waiting longer each time that fails.
+  keepPace() {
+    const p = this.pace;
+    p.sent++;
+    const secs = (performance.now() - p.at) / 1000;
+    if (secs < 2) return;
+    const kept = p.sent / secs / this.rate;
+    p.at = performance.now();
+    p.sent = 0;
+    const level = RATES.indexOf(this.rate);
+    if (kept < 0.88 && level < RATES.length - 1) {
+      this.rate = RATES[level + 1];
+      if (p.raised) p.needGood = Math.min(60, p.needGood * 2);
+      p.raised = false;
+      p.good = 0;
+    } else if (kept > 0.95) {
+      p.good++;
+      if (p.good >= p.needGood && level > 0) {
+        this.rate = RATES[level - 1];
+        p.raised = true;
+        p.good = 0;
+      }
+    } else {
+      p.good = 0;
+    }
+  }
+
+  tick(dt, steps) {
+    const began = performance.now();
     try {
-      this.match.step(TICK);
+      for (let i = 0; i < steps; i++) this.match.step(dt);
     } catch (err) {
       console.error(`[${this.lobby.code}] match error:`, err);
     }
@@ -290,6 +347,7 @@ class MatchRunner {
       }
       send(p, out.get(p.id));
     }
+    this.reportHealth(performance.now() - began);
     const summary = this.match.summary();
     if (summary.ended && !this.endSent) {
       this.endSent = true;
@@ -301,6 +359,20 @@ class MatchRunner {
       // Keep the world running a few seconds for the winning moment, then back to the lobby.
       setTimeout(() => this.finish(), 4000);
     }
+  }
+
+  // Every human's character is out (bots may still be fighting).
+  humansOut() {
+    const humans = this.match.world.characters.filter(c => c.humanId !== undefined);
+    return humans.length > 0 && humans.every(c => !c.alive);
+  }
+
+  endNow(by) {
+    const w = this.match.world;
+    if (w.ended) return;
+    w.ended = true;
+    w.winnerTeam = null;
+    console.log(`[${this.lobby.code}] ${by.name} ended the match (every player was out)`);
   }
 
   input(player, msg) {
@@ -354,6 +426,10 @@ function onMessage(player, raw) {
       return;
     case 'cmd':
       if (lobby && lobby.match && msg.cmd) lobby.match.command(player, msg.cmd);
+      return;
+    case 'endMatch':
+      // Only the host, and only once every human in the match is out.
+      if (isHost && lobby.match && lobby.match.humansOut()) lobby.match.endNow(player);
       return;
     case 'devAuth': {
       // The answer goes to this player only. Nobody else hears about it.
@@ -528,7 +604,7 @@ wss.on('connection', socket => {
       broadcastLobby(player.lobby);
       if (player.lobby.match) player.lobby.match.sendStart(player);
     }
-    socket.on('message', raw => onMessage(player, raw));
+    socket.on('message', raw => badnet.work(() => onMessage(player, raw)));
     socket.on('close', () => {
       const lobby = player.lobby;
       if (!lobby) {
@@ -551,7 +627,7 @@ wss.on('connection', socket => {
   });
 });
 
-server.listen(PORT, HOST, () => {
+badnet.listen(server, PORT, HOST, () => {
   const addresses = [];
   for (const list of Object.values(os.networkInterfaces())) {
     for (const a of list || []) if (a.family === 'IPv4' && !a.internal) addresses.push(a.address);
@@ -561,5 +637,6 @@ server.listen(PORT, HOST, () => {
   for (const a of addresses) console.log(`  On the same Wi-Fi:     http://${a}:${PORT}`);
   console.log(`  Dev controls:          ${DEV_DIGEST ? 'on (password set in ZONE_OUT_DEV_PASSWORD)' : 'off (set ZONE_OUT_DEV_PASSWORD to turn them on)'}`);
   console.log(`  Updates per second:    ${TICK_RATE}`);
+  if (badnet.describe()) console.log(`  BAD CONNECTION TEST:   ${badnet.describe()}`);
   console.log('Press Ctrl+C to stop.');
 });

@@ -2,8 +2,29 @@
 
 const STORAGE_SETTINGS = 'zoneOut.settings';
 const STORAGE_BEST = 'zoneOut.best';
+// Graphics levels, from best looking to fastest. Auto moves between them by itself, watching the
+// frame rate; High is always level 0 and Low always LOW_LEVEL. `effects` is glows, footprints,
+// extra smoke and the simple colour grade; `fx` lists which effects of the graphics layer
+// (graphics.js) may run, on top of their own switches in Settings; `maxDpr` caps the drawing
+// resolution (1 = one canvas pixel per screen pixel on a normal screen).
+const GRAPHICS_LEVELS = [
+  { effects: true, maxDpr: 2, label: 'Full detail', fx: ['terrain', 'lighting', 'shadows', 'water', 'atmosphere', 'post'] },
+  { effects: true, maxDpr: 1, label: 'Full detail, standard resolution', fx: ['terrain', 'lighting', 'shadows', 'water', 'atmosphere', 'post'] },
+  { effects: true, maxDpr: 1, label: 'Full detail, no post effects', fx: ['terrain', 'lighting', 'shadows', 'water', 'atmosphere'] },
+  { effects: false, maxDpr: 1, label: 'Reduced detail', fx: ['terrain'] },
+  { effects: false, maxDpr: 0.8, label: 'Reduced detail, 80% resolution', fx: ['terrain'] },
+  { effects: false, maxDpr: 0.65, label: 'Reduced detail, 65% resolution', fx: ['terrain'] },
+];
+const LOW_LEVEL = 3;
+// Auto: below `slowFps` (averaged over `window` seconds) it steps down a level; after `goodWindows`
+// windows in a row at `fastFps` or more it tries one level up again, but never back to a level
+// that was too slow in the last `retryAfter` seconds.
+const AUTO_GRAPHICS = { window: 2, slowFps: 45, fastFps: 57, goodWindows: 4, retryAfter: 90, hitch: 250 };
+
 const DEFAULT_SETTINGS = {
-  volume: 0.7, sfxVolume: 1, musicVolume: 0.6, uiVolume: 0.8, quality: 'high',
+  volume: 0.7, sfxVolume: 1, musicVolume: 0.6, uiVolume: 0.8, quality: 'auto', autoLevel: 0, qualityChosen: false,
+  // One switch per effect in graphics.js.
+  gfxTerrain: true, gfxLighting: true, gfxShadows: true, gfxWater: true, gfxAtmosphere: true, gfxPost: true,
   showFps: false, difficulty: 'normal', mode: 'solo', boss: false, fairTraits: false, skin: 'sunny',
 };
 const DEFAULT_BEST = { matches: 0, wins: 0, bestPlacement: 0, mostKills: 0, mostDamage: 0, longestSurvival: 0, totalKills: 0 };
@@ -30,6 +51,9 @@ class Game {
     this.ctx = canvas.getContext('2d');
     this.camera = new Camera();
     this.settings = loadJson(STORAGE_SETTINGS, DEFAULT_SETTINGS);
+    // Graphics used to default to High: anyone who never picked one gets Auto now.
+    if (!this.settings.qualityChosen) this.settings.quality = 'auto';
+    this.perf = { at: 0, frames: 0, sum: 0, hitch: false, good: 0, failed: {}, lastChange: 0 };
     this.best = loadJson(STORAGE_BEST, DEFAULT_BEST);
     Progress.load();
     this.applyAudioSettings();
@@ -55,13 +79,14 @@ class Game {
     this.devPanel = new DevPanel(this);
     this.net = null;
     this.spectateBar = document.getElementById('spectate-bar');
+    this.spectateEnd = document.getElementById('spectate-end');
     this.startDemo();
     this.menus.show('menu');
     requestAnimationFrame(t => this.frame(t));
   }
 
   resize() {
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    this.dpr = Math.min(window.devicePixelRatio || 1, 2, GRAPHICS_LEVELS[this.graphicsLevel()].maxDpr);
     this.width = window.innerWidth;
     this.height = window.innerHeight;
     this.canvas.width = Math.round(this.width * this.dpr);
@@ -82,7 +107,65 @@ class Game {
   }
 
   get highQuality() {
-    return this.settings.quality !== 'low';
+    return GRAPHICS_LEVELS[this.graphicsLevel()].effects;
+  }
+
+  // Which of GRAPHICS_LEVELS is in use right now.
+  graphicsLevel() {
+    const q = this.settings.quality;
+    if (q === 'high') return 0;
+    if (q === 'low') return LOW_LEVEL;
+    return clamp(Math.round(this.settings.autoLevel || 0), 0, GRAPHICS_LEVELS.length - 1);
+  }
+
+  // Auto graphics: watches how long frames really take and steps the level down when the game
+  // runs slowly, or back up when there is room to spare. The level is saved, so a slow computer
+  // starts at the right one next time.
+  updateAutoGraphics(gapMs) {
+    const p = this.perf;
+    if (this.settings.quality !== 'auto' || document.hidden || this.state === 'loading') {
+      p.at = 0;
+      return;
+    }
+    const now = performance.now();
+    if (!p.at) {
+      Object.assign(p, { at: now, frames: 0, sum: 0, hitch: false });
+      return;
+    }
+    p.frames++;
+    p.sum += gapMs;
+    // A single long pause (loading a map, a tab switch) says nothing about speed.
+    if (gapMs > AUTO_GRAPHICS.hitch) p.hitch = true;
+    if (now - p.at < AUTO_GRAPHICS.window * 1000) return;
+    const fps = p.frames / (p.sum / 1000);
+    const hitch = p.hitch;
+    Object.assign(p, { at: now, frames: 0, sum: 0, hitch: false });
+    if (hitch) return;
+    const level = this.graphicsLevel();
+    if (fps < AUTO_GRAPHICS.slowFps && level < GRAPHICS_LEVELS.length - 1) {
+      p.failed[level] = now;
+      p.good = 0;
+      this.setAutoLevel(level + 1);
+    } else if (fps >= AUTO_GRAPHICS.fastFps && level > 0) {
+      p.good++;
+      const failed = p.failed[level - 1];
+      if (p.good >= AUTO_GRAPHICS.goodWindows && (!failed || now - failed > AUTO_GRAPHICS.retryAfter * 1000)) {
+        p.good = 0;
+        this.setAutoLevel(level - 1);
+      }
+    } else {
+      p.good = 0;
+    }
+  }
+
+  setAutoLevel(level) {
+    this.settings.autoLevel = level;
+    this.perf.lastChange = performance.now();
+    // Judge the new level on its own frames only.
+    this.perf.at = 0;
+    this.saveSettings();
+    this.resize();
+    if (this.menus && this.menus.current === 'settings') this.menus.refreshMenu();
   }
 
   skinUnlocked(skin, stats = this.best) {
@@ -171,6 +254,7 @@ class Game {
     const mode = SQUAD_MODES[modeId] || SQUAD_MODES.solo;
     this.createCharacters(squadPlayerCount(mode, demo) - (demo ? 0 : 1), !demo);
     setupTeams(this, modeId);
+    setupReboots(this);
     setupMatchEvents(this);
     this.navBudget = NAV.perFrame;
     this.playerBuilding = null;
@@ -353,8 +437,11 @@ class Game {
 
   frame(now) {
     requestAnimationFrame(t => this.frame(t));
-    const realDt = Math.min(0.05, (now - this.lastTime) / 1000);
+    // The first frame can be stamped a moment before the game started; time never runs backward.
+    const gapMs = Math.max(0, now - this.lastTime);
+    const realDt = Math.min(0.05, gapMs / 1000);
     this.lastTime = now;
+    this.updateAutoGraphics(gapMs);
     this.updateSlowMo(realDt);
     const dt = realDt * this.timeScale;
     this.frameCount++;
@@ -366,8 +453,15 @@ class Game {
     }
     this.handleGlobalKeys();
     // Online the server keeps going while your pause menu is open.
+    const t0 = performance.now();
     if (this.net ? this.state !== 'loading' || this.online.match : this.state !== 'paused' && this.state !== 'loading') this.update(dt);
+    const t1 = performance.now();
     this.render(dt, realDt);
+    if (this.net && this.online.match) {
+      const gap = this.lastFrameAt ? now - this.lastFrameAt : 16;
+      this.online.stats.frame(gap, t1 - t0, performance.now() - t1);
+    }
+    this.lastFrameAt = now;
     AudioDirector.update(this);
     Input.endFrame();
   }
@@ -404,6 +498,7 @@ class Game {
       else if (this.state === 'inventory') this.menus.closeInventory();
     }
     if (Input.wasPressed('KeyM') && this.state === 'playing' && !this.demo) this.showBigMap = !this.showBigMap;
+    if (Input.wasPressed('KeyN') && this.net) this.net.showStats = !this.net.showStats;
     if (this.state === 'looting') {
       if (Input.wasPressed('KeyE')) {
         this.menus.closeLoot();
@@ -459,6 +554,7 @@ class Game {
     updateVortices(this, dt);
     updateMythics(this, dt);
     updateSquads(this, dt);
+    updateReboots(this, dt);
     updateAbilities(this, dt);
     updateBoss(this, dt);
     updateLootBoxes(this);
@@ -483,6 +579,7 @@ class Game {
     this.killFeed = this.killFeed.filter(k => this.time - k.time < 6);
     this.toasts = this.toasts.filter(t => this.time - t.time < 2.6);
     this.interactable = null;
+    this.rebootTarget = !this.demo && this.player.isGrounded() ? rebootTargetFor(this, this.player) : null;
     if (!this.demo && this.player.isGrounded()) {
       this.interactable = findInteractable(this, this.player);
       this.announceLocation();
@@ -611,6 +708,8 @@ class Game {
   // Follows the player, or after death spectates whoever got them. When the person
   // being watched is knocked out, the camera moves on to whoever got them.
   updateFocus(dt) {
+    // Back from a reboot: the camera returns to you.
+    if (!this.demo && this.player.alive && this.focus !== this.player) this.focus = this.player;
     if (!this.focus || !this.focus.alive) {
       // In Duos and Squads you watch your teammates first.
       const mate = isTeamMode(this) && this.characters.find(c => c.alive && c.team === this.player.team && c !== this.player);
@@ -738,6 +837,10 @@ class Game {
   render(dt, realDt = dt) {
     const ctx = this.ctx;
     const high = this.highQuality;
+    Gfx.begin(this);
+    updateHitSplit(this, realDt);
+    CharFx.beginFrame(this);
+    CharWarm.step(this);
     this.effects.high = high;
     this.hudDt = realDt;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -748,15 +851,24 @@ class Game {
     this.effects.cull = this.camera.view(CONFIG.effectCullMargin);
     const map = this.map;
     const viewer = !this.demo && this.player.isGrounded() ? this.player : null;
-    drawMapGround(ctx, map, view);
-    drawDecals(ctx, map, view, this.time);
+    if (Gfx.on('terrain')) {
+      drawTerrain(ctx, this, view);
+      drawDecals(ctx, map, view, this.time, 'live');
+    } else {
+      drawMapGround(ctx, map, view);
+      drawDecals(ctx, map, view, this.time);
+    }
+    if (Gfx.on('atmosphere')) drawGroundFog(ctx, this, view);
     this.effects.drawGround(ctx, view);
     drawFloors(ctx, map, view, this.time);
     const obstacles = map.grid.query(view.x0 - 80, view.y0 - 80, view.x1 + 80, view.y1 + 80);
+    if (Gfx.on('shadows')) drawSunShadows(ctx, this, view, obstacles);
     drawObstacleBases(ctx, obstacles, map, this.time);
+    drawRebootStations(ctx, this, view);
     drawChests(ctx, this, view);
     drawLootBoxes(ctx, this, view, viewer);
     drawGroundItems(ctx, this, view, viewer);
+    drawRebootCards(ctx, this, view);
     drawBossGround(ctx, this);
     this.drawCharacters(ctx, view);
     // Online, your own predicted shots stand in for the server's copies of them.
@@ -791,19 +903,29 @@ class Game {
     drawGliders(ctx, this, view);
     drawFlight(ctx, this);
     if (!this.demo) drawBountyMark(ctx, this);
-    if (hasModifier(this, 'night')) drawNight(ctx, this);
+    if (Gfx.on('lighting')) drawLighting(ctx, this);
+    else if (hasModifier(this, 'night')) drawNight(ctx, this);
     this.effects.drawNumbers(ctx);
 
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    if (high) drawColorGrade(ctx, this.map.themeId, this.width, this.height);
-    this.effects.drawAmbient(ctx, this.theme.ambient || (this.theme.snow ? 'snow' : null), this.width, this.height, dt);
+    const post = Gfx.on('post') && Post.ready();
+    // The WebGL pass does its own grading.
+    if (high && !post) drawColorGrade(ctx, this.map.themeId, this.width, this.height);
+    if (Gfx.on('atmosphere')) drawWeather(ctx, this, dt);
+    else this.effects.drawAmbient(ctx, this.theme.ambient || (this.theme.snow ? 'snow' : null), this.width, this.height, dt);
     if (this.focus && this.focus.diving) drawSpeedLines(ctx, this.width, this.height, this.time);
-    drawVignette(ctx, this.width, this.height);
+    if (post) {
+      Post.draw(ctx, this);
+      ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    } else drawVignette(ctx, this.width, this.height);
+    Gfx.end();
     const showHud = !this.demo && ['playing', 'inventory', 'paused'].includes(this.state);
     if (showHud) drawHud(ctx, this, this.width, this.height);
     if (showHud && this.net) this.net.drawStatus(ctx);
     document.body.classList.toggle('aiming', this.state === 'playing' && !this.demo && this.player.isGrounded() && !this.showBigMap);
     this.spectateBar.hidden = !(this.isSpectating() && this.state === 'playing');
+    // Online, the host can end the match once every human player is out.
+    if (!this.spectateBar.hidden) this.spectateEnd.hidden = !(this.net && this.net.canEndMatch());
   }
 
   // Steady glows: lava pools and Mythic or Legendary loot on the ground.
@@ -864,6 +986,8 @@ function forPlayer(world, ch, fn) {
 
 function damageCharacter(world, target, amount, attacker, source) {
   if (!target.isGrounded() || target.devGod) return;
+  // Just rebooted: safe for a moment.
+  if (rebootProtected(world, target)) return;
   // No friendly fire between teammates.
   if (sameTeam(attacker, target)) return;
   noteTeamThreat(world, target, attacker);
@@ -895,6 +1019,7 @@ function damageCharacter(world, target, amount, attacker, source) {
     }
   }
   if (attacker && attacker !== target) attacker.damageDealt += amount;
+  noteBigHit(world, target, attacker, amount);
   // Damage is added up and handed to the challenges about once a second, not on every hit.
   if (attacker === world.player && target !== attacker && !world.demo) world.pendingDamage += amount;
   if (target.brain) onBotDamaged(target, attacker, world.time);
@@ -920,6 +1045,17 @@ function damageCharacter(world, target, amount, attacker, source) {
     if (canKnockDown(world, target)) knockDown(world, target, attacker, source);
     else eliminate(world, target, attacker, source);
   }
+}
+
+// Big hits make both sides hang still for a few frames (looks only). Damage landing in the same
+// instant, like a shotgun's pellets, counts as one hit.
+const recentHits = new WeakMap();
+
+function noteBigHit(world, target, attacker, amount) {
+  const last = recentHits.get(target);
+  const sum = last && world.time >= last.time && world.time - last.time < 0.03 ? last.sum + amount : amount;
+  recentHits.set(target, { time: world.time, sum });
+  if (sum >= CONFIG.bigHit && sum - amount < CONFIG.bigHit) world.effects.hitStop(target, attacker && attacker !== target && attacker.isGrounded ? attacker : null);
 }
 
 function eliminate(world, target, attacker, source) {
@@ -983,6 +1119,8 @@ function eliminate(world, target, attacker, source) {
   }
   // A team with nobody left standing is out, downed members included.
   onSquadElimination(world, target);
+  // Teammates can bring them back with their reboot card (reboot.js).
+  onRebootElimination(world, target);
 }
 
 window.addEventListener('load', () => {

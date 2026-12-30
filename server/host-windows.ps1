@@ -2,7 +2,7 @@
 # Started by "Host Zone Out.bat" in the zone-out folder (double-click it).
 #
 # What it does:
-#   1. Starts the game server on this PC (port 8080, 30 updates a second).
+#   1. Starts the game server on this PC (port 8080, 60 updates a second).
 #   2. Starts a free Cloudflare quick tunnel, which gives the server a public https link.
 #   3. Shows the link, copies it to the clipboard and opens it in your browser.
 # Close this window (or press Enter) to stop both. The link changes every time you start it.
@@ -93,7 +93,7 @@ if (Test-Path $PasswordFile) {
 Stop-Old
 Say 'Starting the game server'
 $env:PORT = "$Port"
-$env:ZONE_OUT_TICK_RATE = '30'
+$env:ZONE_OUT_TICK_RATE = '60'
 $env:ZONE_OUT_DEV_PASSWORD = $DevPassword
 $server = Start-Process -FilePath 'node' -ArgumentList 'server/server.js' -WorkingDirectory $Root -WindowStyle Hidden `
   -RedirectStandardOutput $ServerLog -RedirectStandardError $ServerErr -PassThru

@@ -726,7 +726,7 @@ function drawBossBody(ctx, world, boss) {
   const bob = Math.sin(boss.walk * 2) * 3;
   ctx.save();
   // Shadow.
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+  ctx.fillStyle = plainShadow(0.28);
   ctx.beginPath();
   ctx.ellipse(boss.x, boss.y + r * 0.75, r * 1.1, r * 0.4, 0, 0, TAU);
   ctx.fill();

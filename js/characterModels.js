@@ -2,11 +2,11 @@
 // Same thick ink outline cartoon style as the rest of the game: a round shaded body, eyes that
 // follow the aim and blink, two hands that hold each weapon properly, cosmetics layered in order,
 // and the animations (walk bob and squash, lean, recoil, reload, hurt flinch, healing, elimination).
+// The cel shading, the baked layers and the springs behind the movement are in characterFx.js.
 
 const CHARACTER_MODEL = {
   outline: 4,
-  // A soft ground shadow and a pale rim keep characters readable on every map, light or dark.
-  shadow: 'rgba(0, 0, 0, 0.28)',
+  // A pale ring keeps characters readable on every map, light or dark.
   rim: 'rgba(255, 255, 255, 0.32)',
   hand: 6.5,
   // Seconds between blinks (each character gets its own rhythm in this range).
@@ -87,66 +87,124 @@ function drawCharacterSafely(ctx, ch, time) {
 }
 
 function drawCharacterModel(ctx, ch, time) {
+  if (ch.blinkSeed === undefined) ch.blinkSeed = Math.random();
+  const fx = CharFx.update(ch, time);
+  // Hit stop: for a few frames the whole pose is the one from the moment of the hit.
+  const held = time < fx.freezeUntil ? fx.held : null;
+  if (!held) {
+    if (fx.held) {
+      // Then ease from where the pose was held to where they really are.
+      if (ch !== Gfx.game.focus) {
+        fx.ox = clamp(fx.held.x - ch.x, -14, 14);
+        fx.oy = clamp(fx.held.y - ch.y, -14, 14);
+      }
+      fx.held = null;
+    }
+    drawCharacterPose(ctx, ch, time, fx, fx.ox, fx.oy);
+    return;
+  }
+  const { aim, walkPhase, recoil } = ch;
+  // Your own body stays under the camera: only its pose is held.
+  const mine = ch === Gfx.game.focus;
+  try {
+    if (!mine) ch.aim = held.aim;
+    ch.walkPhase = held.walkPhase;
+    ch.recoil = held.recoil;
+    drawCharacterPose(ctx, ch, time, fx, mine ? 0 : clamp(held.x - ch.x, -14, 14), mine ? 0 : clamp(held.y - ch.y, -14, 14));
+  } finally {
+    ch.aim = aim;
+    ch.walkPhase = walkPhase;
+    ch.recoil = recoil;
+  }
+}
+
+function drawCharacterPose(ctx, ch, time, fx, ox, oy) {
   const item = ch.currentWeapon();
   const r = ch.radius;
-  const moving = Math.hypot(ch.vx, ch.vy) > 30;
-  if (ch.blinkSeed === undefined) ch.blinkSeed = Math.random();
-  // Walking: a bob up at mid-stride and a small squash each time a foot lands.
+  const speed = Math.hypot(ch.vx, ch.vy);
+  const moving = speed > 30;
+  // Walking: a bob up at mid-stride and a small squash each time a foot lands. Standing: breathing.
   const stride = moving ? Math.abs(Math.sin(ch.walkPhase)) : 0;
-  const bob = moving ? stride * 4 : Math.sin(time * 2 + ch.blinkSeed * 9) * 1;
+  const breath = moving || ch.downed ? 0 : Math.sin(time * 2.3 + ch.blinkSeed * 9);
+  const bob = moving ? stride * 4 : 0.6 + breath * 0.6;
   const plant = moving ? (1 - stride) * 0.07 : 0;
   // Getting hit: a quick shrink and a shove away from the shot.
   const hurtAge = time - ch.lastHurt;
   const flinch = hurtAge < CHARACTER_MODEL.flinchTime ? 1 - hurtAge / CHARACTER_MODEL.flinchTime : 0;
   const kb = Math.hypot(ch.kbx, ch.kby) || 1;
-  const shoveX = flinch * 4 * (ch.kbx / kb);
-  const shoveY = flinch * 4 * (ch.kby / kb);
-  const landing = Math.sin(ch.squash * 12) * ch.squash * 0.18;
-  const firing = ch.recoil * 0.05;
-  const sq = landing + plant + firing;
-  const shrink = 1 - flinch * 0.08;
+  const strike = attackPush(ch, time, fx);
+  const shoveX = flinch * 4 * (ch.kbx / kb) + Math.cos(ch.aim) * strike;
+  const shoveY = flinch * 4 * (ch.kby / kb) + Math.sin(ch.aim) * strike;
+  const sq = fx.sq + plant + ch.recoil * 0.05;
+  const size = (1 - flinch * 0.08) * (1 + breath * CHAR_FX.breathe);
   // Shrink Ray: the whole character (shadow and all) scales down around their feet.
   const mini = shrinkScale(ch, time);
   ctx.save();
+  if (ox || oy) ctx.translate(ox, oy);
   if (mini !== 1) {
     ctx.translate(ch.x, ch.y + r * 0.75);
     ctx.scale(mini, mini);
     ctx.translate(-ch.x, -ch.y - r * 0.75);
   }
 
-  // Shadow and rim first, so the outline stands out on any ground.
+  useCharLight(ctx);
+
+  // Shadows first: the plain cast one (when soft sun shadows are off), then the contact shadow.
   const shadowK = 1 - bob * 0.025;
-  ctx.fillStyle = CHARACTER_MODEL.shadow;
+  ctx.fillStyle = plainShadow(0.28);
   ctx.beginPath();
   ctx.ellipse(ch.x + 3, ch.y + r * 0.75, r * 0.98 * shadowK, r * 0.46 * shadowK, 0, 0, TAU);
   ctx.fill();
+  drawContactShadow(ctx, ch.x, ch.y, r * (1 + sq * 0.5), 0.72 * shadowK);
   drawCharacterFeet(ctx, ch, moving);
 
   const motion = emoteMotion(ch, time);
   const cos = ch.cosmetics;
+  let turn = motion && motion.rot ? motion.rot : ch.lean;
   ctx.save();
-  ctx.translate(ch.x + shoveX + (motion && motion.dx ? motion.dx : 0), ch.y + shoveY - bob - (motion ? motion.dy : 0));
-  if (motion && motion.rot) ctx.rotate(motion.rot);
-  else ctx.rotate(ch.lean);
-  ctx.scale((1 + sq) * shrink, (1 - sq) * shrink);
+  // Squashing keeps the feet on the ground instead of shrinking toward the middle.
+  ctx.translate(ch.x + shoveX + (motion && motion.dx ? motion.dx : 0), ch.y + shoveY - bob - (motion ? motion.dy : 0) + sq * r * 0.6);
+  ctx.rotate(turn);
+  // Running fast stretches the body along the way it is going.
+  const stretch = clamp((speed - 150) / (CONFIG.moveSpeed || 300), 0, 1) * CHAR_FX.stretch;
+  if (stretch > 0.004) {
+    const way = Math.atan2(ch.vy, ch.vx) - turn;
+    ctx.rotate(way);
+    ctx.scale(1 + stretch, 1 - stretch * 0.8);
+    ctx.rotate(-way);
+  }
+  ctx.scale((1 + sq) * size, (1 - sq) * size);
+  const scale = layerScale(ctx);
 
-  circlePath(ctx, 0, 0, r + 3.5);
+  // A pale ring keeps characters readable on every map, light or dark.
+  circlePath(ctx, 0, 0, r + 4.5);
   ctx.fillStyle = CHARACTER_MODEL.rim;
   ctx.fill();
 
   // Back layer: the character's own back gear (scarf tails, cape), then any cosmetic backpack.
   const backpack = cos && cos.backpack && BACKPACK_DRAW[cos.backpack] ? cos.backpack : null;
-  if (!ch.downed) drawCharacterGear(ctx, ch, 'back', time, moving);
+  if (!ch.downed) drawBackGear(ctx, ch, time, turn, scale, fx);
   if (backpack) {
     ctx.save();
-    ctx.rotate(ch.aim + Math.PI);
-    BACKPACK_DRAW[backpack](ctx, r, time, moving);
+    // It hangs a little behind every move, and swings round after a turn.
+    ctx.translate(fx.hx * 0.55, fx.hy * 0.55);
+    if (LIVE_COSMETICS.has(backpack)) {
+      ctx.rotate(ch.aim + Math.PI - fx.sway * 0.45);
+      BACKPACK_DRAW[backpack](toonOn(ctx, 'live', CHAR_FX.outerLine, CharLight.rim), r, time, moving);
+    } else {
+      ctx.rotate(-fx.sway * 0.45);
+      drawLayer(ctx, `pack:${backpack}`, r, ch.aim, turn, scale, (t, angle) => {
+        t.rotate(angle + Math.PI);
+        BACKPACK_DRAW[backpack](t, r, 0, false);
+      }, 'both');
+    }
     ctx.restore();
   }
 
   // Knocked down: lying on their side, no weapon.
   if (ch.downed) {
     ctx.rotate(1.25);
+    turn += 1.25;
     ctx.scale(1.08, 0.82);
   }
   // Held item under the body, so the grip tucks in; the healing pose draws over it instead.
@@ -156,26 +214,58 @@ function drawCharacterModel(ctx, ch, time) {
   // Body, then the character's outfit and default headwear (hair, helmet, hood, cap), then the face
   // on top so the eyes always show. A cosmetic hat replaces the default headwear.
   const hat = cos && cos.hat && HAT_DRAW[cos.hat] ? cos.hat : null;
-  drawCharacterBody(ctx, r, ch.color, ch.pattern, time);
-  drawCharacterGear(ctx, ch, 'outfit', time, moving);
-  if (!hat) drawCharacterGear(ctx, ch, 'head', time, moving);
+  const liveHat = hat && LIVE_COSMETICS.has(hat);
+  const headKey = hat ? `hat:${hat}` : `head:${ch.character}`;
+  const paintHead = (t, angle) => {
+    if (hat) {
+      // Hats sit toward the back of the head and a little smaller, so the eyes always show.
+      t.translate(-Math.cos(angle) * r * CHARACTER_MODEL.hatBack, -Math.sin(angle) * r * CHARACTER_MODEL.hatBack);
+      t.scale(CHARACTER_MODEL.hatScale, CHARACTER_MODEL.hatScale);
+      HAT_DRAW[hat](t, r, angle, time);
+    } else drawCharacterGear(t, gearStandIn(ch, angle), 'head', 0, false);
+  };
+  // Headwear lags behind on its own spring. Its outline goes under the body, so only the part
+  // that sticks out past the head gets the heavy line.
+  const loose = hat ? 0.75 : 0.45;
+  const headX = fx.hx * loose;
+  const headY = fx.hy * loose - fx.sq * 9;
+  const hasHead = hat || (CHARACTER_GEAR[ch.character] && CHARACTER_GEAR[ch.character].head);
+  if (hasHead && !liveHat) {
+    ctx.translate(headX, headY);
+    drawLayer(ctx, headKey, r, ch.aim, turn, scale, paintHead, 'outline');
+    ctx.translate(-headX, -headY);
+  }
+  // The body: one flat picture that turns with the aim, then its light on top, which doesn't turn.
+  ctx.rotate(ch.aim);
+  drawLayer(ctx, `body:${ch.character}:${ch.color}:${ch.pattern || ''}`, r, 0, 0, scale, t => paintFlatBody(t, ch), 'plain', 1);
+  ctx.rotate(-ch.aim - turn);
+  drawLayer(ctx, 'light', r, 0, 0, scale, t => paintBodyLight(t, r), 'plain', 1);
+  ctx.rotate(turn);
+  if (ch.pattern === 'sparkle') drawSkinPattern(ctx, r, ch.pattern, time);
+  if (Gfx.lights.length && CharLight.key !== 'menu') drawLightRim(ctx, ch, r);
+  if (hasHead && !hat) {
+    ctx.translate(headX, headY);
+    drawLayer(ctx, headKey, r, ch.aim, turn, scale, paintHead);
+    ctx.translate(-headX, -headY);
+  }
   drawCharacterFace(ctx, ch, time, flinch);
   drawCharacterGear(ctx, ch, 'face', time, moving);
   if (motion && ch.emote.id === 'cool') drawCoolShades(ctx, ch);
-
-  // Hats sit toward the back of the head and a little smaller, so the eyes always show.
   if (hat) {
     ctx.save();
-    ctx.translate(-Math.cos(ch.aim) * r * CHARACTER_MODEL.hatBack, -Math.sin(ch.aim) * r * CHARACTER_MODEL.hatBack);
-    ctx.scale(CHARACTER_MODEL.hatScale, CHARACTER_MODEL.hatScale);
-    HAT_DRAW[hat](ctx, r, ch.aim, time);
+    ctx.translate(headX, headY);
+    if (liveHat) paintHead(toonOn(ctx, 'live', 1), ch.aim);
+    else drawLayer(ctx, headKey, r, ch.aim, turn, scale, paintHead);
     ctx.restore();
   }
-  // Shoulder and hip gear (armour plates, med bag, wrench) sits over the body's edge.
-  drawCharacterGear(ctx, ch, 'side', time, moving);
+  // Shoulder and hip gear (armour plates, med bag) sits over the body's edge.
+  if (CHARACTER_GEAR[ch.character] && CHARACTER_GEAR[ch.character].side) {
+    drawLayer(ctx, `side:${ch.character}`, r, ch.aim, turn, scale, (t, angle) => drawCharacterGear(t, gearStandIn(ch, angle), 'side', 0, false), 'both');
+  }
 
   if (busy && !ch.downed) drawUsePose(ctx, ch, time);
-  if (ch.aimingThrow && ch.inventory.throwable) drawThrowPose(ctx, ch);
+  if (ch.aimingThrow && ch.inventory.throwable) drawThrowPose(ctx, ch, fx);
+  else if (!busy) drawThrowFollowThrough(ctx, ch, time);
   if (ch.isPlayer && !motion) drawPlayerMarker(ctx, r);
   if (motion) drawEmoteBubble(ctx, ch, motion, time);
 
@@ -198,24 +288,95 @@ function drawCharacterModel(ctx, ch, time) {
   if (ch.isPlayer && ch.isReloading()) drawReloadBar(ctx, ch);
 }
 
+// Cosmetics with moving parts of their own, drawn fresh every frame instead of baked.
+const LIVE_COSMETICS = new Set(['propeller', 'crown', 'jetpack', 'wings']);
+
+// What the gear drawing needs to know, facing a chosen way (for the baked layers).
+function gearStandIn(ch, aim) {
+  return { character: ch.character, radius: ch.radius, aim, color: ch.color, blinkSeed: 0 };
+}
+
+// How far each character's back gear bends: cloth and tails a lot, metal and packs only a little.
+const BACK_FLEX = {
+  scout: 1.15, medic: 0.3, engineer: 0.22, marksman: 0.8, brawler: 0.4, ghost: 0.85, trapper: 0.9,
+  demolitionist: 0.18, survivor: 0.2, jumper: 0.12, commander: 0.85,
+};
+
+// Scarves, capes, tails and packs: one picture, bent sideways by the sway spring (more the further
+// out it is) and stretched a little by running.
+function drawBackGear(ctx, ch, time, turn, scale, fx) {
+  const gear = CHARACTER_GEAR[ch.character];
+  if (!gear || !gear.back) return;
+  const flex = BACK_FLEX[ch.character] || 0.3;
+  const drift = Math.sin(time * 4.5 + ch.blinkSeed * 10) * (0.04 + Math.abs(fx.stream) * 0.06);
+  ctx.save();
+  ctx.rotate(ch.aim);
+  ctx.transform(1 + fx.stream * 0.12 * flex, -(fx.sway + drift) * flex, 0, 1, 0, 0);
+  ctx.rotate(-ch.aim);
+  drawLayer(ctx, `back:${ch.character}`, ch.radius, ch.aim, turn, scale, (t, angle) => {
+    drawCharacterGear(t, gearStandIn(ch, angle), 'back', 0, false);
+  }, 'both');
+  if (gear.spark) {
+    ctx.rotate(ch.aim);
+    gear.spark(ctx, ch.radius, time);
+  }
+  ctx.restore();
+}
+
+// A body facing right in flat colours: skin, pattern, outfit and the heavy outline.
+function paintFlatBody(t, ch) {
+  const c = t.c;
+  const r = ch.radius;
+  circlePath(c, 0, 0, r);
+  c.fillStyle = ch.color;
+  c.fill();
+  if (ch.pattern && ch.pattern !== 'sparkle') drawSkinPattern(c, r, ch.pattern, 0);
+  t.flat = true;
+  drawCharacterGear(t, gearStandIn(ch, 0), 'outfit', 0, false);
+  t.flat = false;
+  circlePath(c, 0, 0, r + CHAR_FX.outline / 2);
+  c.lineWidth = CHARACTER_MODEL.outline + CHAR_FX.outline;
+  c.strokeStyle = INK;
+  c.stroke();
+}
+
+// Leaning into an attack: back a touch during the wind up, forward on the strike, then settle.
+function attackPush(ch, time, fx) {
+  if (fx.windUp > 0) return -3 * smoothstep(fx.windUp);
+  const thrown = time - finiteOr(ch.throwTime, -9);
+  if (thrown >= 0 && thrown < CHAR_FX.throwTime) return Math.sin((thrown / CHAR_FX.throwTime) * Math.PI) * 4;
+  if (fx.swing <= 0) return 0;
+  const p = 1 - fx.swing / MELEE_STATS.swingTime;
+  return p < 0.25 ? -3.5 * smoothstep(p / 0.25) : lerp(-3.5, 5, smoothstep((p - 0.25) / 0.3)) * (p > 0.6 ? 1 - smoothstep((p - 0.6) / 0.4) : 1);
+}
+
 // ---- Body ----
 
-// A round body lit from the top left: a darker base with the outline, the lit colour on top,
-// the skin pattern, then a soft highlight and a glint.
-function drawCharacterBody(ctx, r, color, pattern, time) {
-  circlePath(ctx, 0, 0, r);
-  fillStroke(ctx, shade(color, -0.22), CHARACTER_MODEL.outline);
-  ctx.fillStyle = color;
-  circlePath(ctx, -r * 0.07, -r * 0.09, r * 0.86);
-  ctx.fill();
-  if (pattern) drawSkinPattern(ctx, r, pattern, time);
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.4)';
-  ctx.beginPath();
-  ctx.ellipse(-r * 0.36, -r * 0.42, r * 0.34, r * 0.2, -0.6, 0, TAU);
-  ctx.fill();
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
-  circlePath(ctx, -r * 0.55, -r * 0.22, r * 0.07);
-  ctx.fill();
+// A round cel-shaded body: base colour and outline, the skin pattern (which turns with the body),
+// the outfit, then one hard-edged shadow and highlight over all of it, and a small glint.
+function drawCharacterBody(ctx, r, color, pattern, time, aim = 0, outfit = null) {
+  const t = toonOn(ctx);
+  const c = t.c;
+  const disc = new Path2D();
+  disc.arc(0, 0, r, 0, TAU);
+  c.fillStyle = color;
+  c.fill(disc);
+  if (pattern) {
+    c.save();
+    c.rotate(aim);
+    drawSkinPattern(c, r, pattern, time);
+    c.restore();
+  }
+  if (outfit) outfit(t);
+  t.shadeDisc(r);
+  c.lineWidth = CHARACTER_MODEL.outline;
+  c.strokeStyle = INK;
+  c.stroke(disc);
+  const [lx, ly] = t.localLight();
+  c.fillStyle = 'rgba(255, 255, 255, 0.85)';
+  c.beginPath();
+  c.ellipse(lx * r * 0.66, ly * r * 0.66, r * 0.13, r * 0.07, Math.atan2(ly, lx) + Math.PI / 2, 0, TAU);
+  c.fill();
 }
 
 function drawSkinPattern(ctx, r, pattern, time) {
@@ -247,34 +408,50 @@ function drawSkinPattern(ctx, r, pattern, time) {
 
 // ---- Face ----
 
-// Eyes that look where you aim and blink now and then, with brows and a mouth that change with
-// the moment: squeezed shut when hit, worried when low, angry on Rushers, focused on Campers.
+// Eyes that look where you aim (and get there a moment before the head does), random blinks, and
+// brows and a mouth that change with the moment: see CharFx.mood.
 function drawCharacterFace(ctx, ch, time, flinch) {
   const r = ch.radius;
-  const [lo, hi] = CHARACTER_MODEL.blink;
-  const period = lo + ch.blinkSeed * (hi - lo);
-  const blink = (time + ch.blinkSeed * 7) % period < 0.13;
-  const hurt = flinch > 0.3;
-  const low = ch.health < 35 && ch.alive;
+  const fx = CharFx.of(ch);
+  const mood = CharFx.mood(ch, time, flinch);
+  const blink = fx ? time < fx.blinkEnd : false;
+  const happy = mood === 'kill' || mood === 'victory';
+  const angry = ch.botType === 'rusher' && mood === 'calm';
   ctx.save();
   ctx.rotate(ch.aim);
   ctx.strokeStyle = INK;
   ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
   const ex = r * 0.3;
+  const look = fx ? clamp(fx.turn * 0.28, -1.9, 1.9) : 0;
   for (const s of [-1, 1]) {
     const ey = r * 0.32 * s;
-    if (hurt) {
+    ctx.lineWidth = 3;
+    // White behind the drawn-on eyes, so they show against dark caps and hoods.
+    if (mood === 'hurt' || happy || mood === 'healing') {
+      circlePath(ctx, ex, ey, 6);
+      fillStroke(ctx, '#ffffff', 2);
+      ctx.lineWidth = 2.6;
+    }
+    if (mood === 'hurt') {
       // > <
-      ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.moveTo(ex - 4, ey - 4 * s);
-      ctx.lineTo(ex + 3, ey);
-      ctx.lineTo(ex - 4, ey + 4 * s);
+      ctx.moveTo(ex - 2.5, ey - 3.2 * s);
+      ctx.lineTo(ex + 2.5, ey);
+      ctx.lineTo(ex - 2.5, ey + 3.2 * s);
       ctx.stroke();
       continue;
     }
-    if (blink) {
-      ctx.lineWidth = 3;
+    if (happy || mood === 'healing') {
+      // Eyes shut: curved up with joy, or gently down while healing.
+      const up = happy ? 1 : -1;
+      ctx.beginPath();
+      ctx.moveTo(ex + 1.8 * up, ey - 3.6);
+      ctx.quadraticCurveTo(ex - 5 * up, ey, ex + 1.8 * up, ey + 3.6);
+      ctx.stroke();
+      continue;
+    }
+    if (mood !== 'knocked' && blink) {
       ctx.beginPath();
       ctx.moveTo(ex, ey - 4.5);
       ctx.lineTo(ex, ey + 4.5);
@@ -283,11 +460,25 @@ function drawCharacterFace(ctx, ch, time, flinch) {
     }
     circlePath(ctx, ex, ey, 5.5);
     fillStroke(ctx, '#ffffff', 2);
+    if (mood === 'knocked') {
+      // Dizzy: a slow spiral in each eye.
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      for (let i = 0; i <= 14; i++) {
+        const a = i * 0.75 + time * 4 * s;
+        const d = i * 0.3;
+        ctx.lineTo(ex + Math.cos(a) * d, ey + Math.sin(a) * d);
+      }
+      ctx.stroke();
+      continue;
+    }
+    const px = ex + 2.2 - Math.abs(look) * 0.35;
+    const py = ey + look;
     ctx.fillStyle = INK;
-    circlePath(ctx, ex + 2.2, ey, 2.8);
+    circlePath(ctx, px, py, 2.8);
     ctx.fill();
     ctx.fillStyle = '#ffffff';
-    circlePath(ctx, ex + 3, ey - 1, 0.9);
+    circlePath(ctx, px + 0.8, py - 1, 0.9);
     ctx.fill();
     // Campers squint down their sights: a heavy upper lid.
     if (ch.botType === 'camper') {
@@ -304,38 +495,28 @@ function drawCharacterFace(ctx, ch, time, flinch) {
     }
   }
   // Brows sit behind the eyes (top-down, "above" is toward the back of the head).
-  if (!hurt && (ch.botType === 'rusher' || low)) {
+  if (angry || mood === 'low' || mood === 'knocked') {
     ctx.lineWidth = 2.5;
     ctx.beginPath();
     for (const s of [-1, 1]) {
       const ey = r * 0.32 * s;
-      const angry = ch.botType === 'rusher' && !low;
       ctx.moveTo(ex - (angry ? 5 : 10), ey - 4.5 * s);
       ctx.lineTo(ex - (angry ? 10 : 6), ey + 4.5 * s);
     }
     ctx.stroke();
   }
-  // Mouth: a small smile, a grin on Rushers, an "o" when hit.
-  const mx = r * 0.66;
-  ctx.lineWidth = 2.5;
-  if (hurt) {
-    ctx.fillStyle = INK;
-    ctx.beginPath();
-    ctx.ellipse(mx, 0, 2.5, 3.5, 0, 0, TAU);
-    ctx.fill();
-  } else {
-    ctx.beginPath();
-    if (ch.botType === 'rusher') {
-      ctx.moveTo(mx, -5);
-      ctx.lineTo(mx + 1.5, 0);
-      ctx.lineTo(mx, 5);
-    } else {
-      ctx.arc(mx - 4, 0, 5, low ? Math.PI * 0.7 : -0.8, low ? Math.PI * 1.3 : 0.8);
+  drawMouth(ctx, r * 0.66, mood, angry, time);
+  // Rosy cheeks when things are going well.
+  if (happy || mood === 'healing') {
+    ctx.fillStyle = 'rgba(255, 90, 120, 0.45)';
+    for (const s of [-1, 1]) {
+      ctx.beginPath();
+      ctx.ellipse(r * 0.55, r * 0.6 * s, 2.4, 3.2, 0, 0, TAU);
+      ctx.fill();
     }
-    ctx.stroke();
   }
   // A sweat drop when low on health.
-  if (low && !hurt) {
+  if (mood === 'low') {
     ctx.fillStyle = '#7cc4ff';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
@@ -348,6 +529,48 @@ function drawCharacterFace(ctx, ch, time, flinch) {
   ctx.restore();
 }
 
+// The mouth, at x in the face's own frame: "down" the face is +x.
+function drawMouth(ctx, x, mood, angry, time) {
+  ctx.lineWidth = 2.5;
+  ctx.fillStyle = INK;
+  ctx.beginPath();
+  if (mood === 'hurt') {
+    ctx.ellipse(x, 0, 2.5, 3.5, 0, 0, TAU);
+    ctx.fill();
+  } else if (mood === 'kill' || mood === 'victory') {
+    // A big open grin with a tongue; on the victory screen it laughs.
+    const open = mood === 'victory' ? 5.6 + Math.sin(time * 9) * 1 : 4.6;
+    ctx.moveTo(x - 2, -5.5);
+    ctx.quadraticCurveTo(x - 1.2, 0, x - 2, 5.5);
+    ctx.quadraticCurveTo(x - 2 + open * 1.9, 0, x - 2, -5.5);
+    ctx.closePath();
+    ctx.fillStyle = '#7a1f3a';
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = '#ff7a93';
+    ctx.beginPath();
+    ctx.ellipse(x + 0.9, 0, 1.3, 2.2, 0, 0, TAU);
+    ctx.fill();
+  } else if (mood === 'healing') {
+    // Sipping.
+    ctx.ellipse(x, 0, 1.6 + Math.sin(time * 9) * 0.5, 2, 0, 0, TAU);
+    ctx.fill();
+  } else if (mood === 'knocked') {
+    for (let i = 0; i <= 8; i++) ctx.lineTo(x + Math.sin(i * 1.57 + time * 3) * 1.5, -6 + i * 1.5);
+    ctx.stroke();
+  } else if (angry) {
+    ctx.moveTo(x, -5);
+    ctx.lineTo(x + 1.5, 0);
+    ctx.lineTo(x, 5);
+    ctx.stroke();
+  } else {
+    const low = mood === 'low';
+    ctx.arc(x - 4 + (low ? 7 : 0), 0, 5, low ? Math.PI * 0.75 : -0.8, low ? Math.PI * 1.25 : 0.8);
+    ctx.stroke();
+  }
+}
+
 // ---- Feet ----
 
 // Two little feet that step in turn along the direction of travel and rest side by side.
@@ -358,15 +581,21 @@ function drawCharacterFeet(ctx, ch, moving) {
   const s = Math.sin(dir);
   const stride = moving ? Math.sin(ch.walkPhase) * 8 : 0;
   const color = bootColor(ch);
+  const scale = layerScale(ctx);
   for (const side of [-1, 1]) {
     const along = stride * side;
     const across = r * 0.5 * side;
     const fx = ch.x + c * along - s * across;
     const fy = ch.y + r * 0.8 + s * along * 0.55 + c * across * 0.3;
     const lift = moving ? Math.max(0, Math.cos(ch.walkPhase) * side) * 3 : 0;
-    ctx.beginPath();
-    ctx.ellipse(fx, fy - lift, 7.5, 5.5, dir, 0, TAU);
-    fillStroke(ctx, color, 2.5);
+    ctx.translate(fx, fy - lift);
+    drawLayer(ctx, `boot:${color}`, 7.5, dir, 0, scale, (t, angle) => {
+      t.lineScale = 1.15;
+      t.beginPath();
+      t.ellipse(0, 0, 7.5, 5.5, angle, 0, TAU);
+      fillStroke(t, color, 2.5);
+    });
+    ctx.translate(-fx, lift - fy);
   }
 }
 
@@ -375,20 +604,29 @@ function drawCharacterFeet(ctx, ch, moving) {
 // Hands wear the character's gloves (the Brawler's are bigger, striped hand wraps).
 function drawHand(ctx, ch, x, y, size = CHARACTER_MODEL.hand) {
   if (ch.character === 'brawler') size *= 1.15;
-  circlePath(ctx, x, y, size);
-  fillStroke(ctx, gloveColor(ch), 3);
+  drawBakedDisc(ctx, 'hand', x, y, size, gloveColor(ch));
   drawGloveDetail(ctx, ch, x, y, size);
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
-  circlePath(ctx, x - size * 0.3, y - size * 0.3, size * 0.35);
-  ctx.fill();
 }
 
-// Melee weapons rest raised to one side and sweep across during a swing.
+// Melee weapons rest raised to one side. A swing first winds up further back, whips across past the
+// far side, settles, and then swings back up to rest.
 function meleeSwingAngle(ch, flip) {
-  if (ch.swingTime <= 0) return -1.05 * flip;
-  const p = 1 - ch.swingTime / MELEE_STATS.swingTime;
-  const ease = 1 - (1 - p) * (1 - p);
-  return lerp(-1.4, 1.25, ease) * flip;
+  const rest = -1.05;
+  const fx = CharFx.of(ch);
+  if (!fx) return rest * flip;
+  if (fx.swing <= 0) {
+    const k = (fx.time - fx.swingEnd) / 0.24;
+    if (k >= 1) return rest * flip;
+    return (lerp(1.2, rest, smoothstep(k)) - Math.sin(k * Math.PI) * k * 0.3) * flip;
+  }
+  const p = clamp(1 - fx.swing / MELEE_STATS.swingTime, 0, 1);
+  let a;
+  if (p < 0.25) a = lerp(rest, -1.85, smoothstep(p / 0.25));
+  else if (p < 0.65) {
+    const k = (p - 0.25) / 0.4;
+    a = lerp(-1.85, 1.6, 1 - (1 - k) * (1 - k));
+  } else a = lerp(1.6, 1.2, smoothstep((p - 0.65) / 0.35));
+  return a * flip;
 }
 
 // Guns: two hands for long guns, one for pistols. Recoil pushes the gun and hands back, a reload
@@ -427,7 +665,7 @@ function drawHeldWeapon(ctx, ch, item, time, moving) {
   const tilt = reloading ? -0.55 * Math.sin(Math.PI * Math.min(1, p * 1.15)) : 0;
   const angle = stats ? ch.aim + (-kick * 0.012 + tilt) * flip : ch.aim + meleeSwingAngle(ch, flip);
 
-  if (!stats && ch.swingTime > 0) drawSwingTrail(ctx, ch, info, flip);
+  if (!stats && CharFx.of(ch) && CharFx.of(ch).swing > 0) drawSwingTrail(ctx, ch, info, flip);
 
   ctx.save();
   ctx.rotate(angle);
@@ -472,12 +710,14 @@ function drawHeldWeapon(ctx, ch, item, time, moving) {
 
 function drawSwingTrail(ctx, ch, info, flip) {
   const r = ch.radius;
-  const p = 1 - ch.swingTime / MELEE_STATS.swingTime;
-  const from = ch.aim + lerp(-1.4, 1.25, 0) * flip;
+  const p = 1 - CharFx.of(ch).swing / MELEE_STATS.swingTime;
+  // Nothing to trail until the wind up is over.
+  if (p < 0.27) return;
+  const from = ch.aim - 1.85 * flip;
   const to = ch.aim + meleeSwingAngle(ch, flip);
   const reach = r * 0.35 + info.length * 0.85;
   ctx.save();
-  ctx.globalAlpha = 0.5 * (1 - p);
+  ctx.globalAlpha *= 0.6 * (1 - p);
   ctx.strokeStyle = '#ffffff';
   ctx.lineCap = 'round';
   ctx.lineWidth = 12;
@@ -509,18 +749,35 @@ function drawUsePose(ctx, ch, time) {
   ctx.restore();
 }
 
-// Holding a grenade up and back, ready to throw.
-function drawThrowPose(ctx, ch) {
-  const r = ch.radius;
+// Where the throwing hand is: `a` is how far round from straight ahead.
+function throwHand(ch, a, reach) {
+  const side = Math.cos(ch.aim) < 0 ? -1 : 1;
+  return [Math.cos(ch.aim + a * side) * ch.radius * reach, Math.sin(ch.aim + a * side) * ch.radius * reach];
+}
+
+// Holding a grenade up and back, ready to throw: the hand winds up a little too far, then settles.
+function drawThrowPose(ctx, ch, fx) {
   const t = ch.inventory.throwable;
-  const hx = -Math.sin(ch.aim) * r * 0.9 - Math.cos(ch.aim) * 4;
-  const hy = Math.cos(ch.aim) * r * 0.9 - Math.sin(ch.aim) * 4;
+  const k = fx.windUp;
+  const back = lerp(0.7, 1.75, smoothstep(k)) + Math.sin(k * Math.PI) * 0.4;
+  const [hx, hy] = throwHand(ch, back, 1.0);
   ctx.save();
   ctx.translate(hx, hy);
   ctx.scale(1.2, 1.2);
   drawWeaponModel(ctx, t.throwId, t.tier);
   ctx.restore();
   drawHand(ctx, ch, hx - Math.cos(ch.aim) * 6, hy - Math.sin(ch.aim) * 6);
+}
+
+// After the throw the empty hand whips forward past the middle, then drops back.
+function drawThrowFollowThrough(ctx, ch, time) {
+  const t = time - finiteOr(ch.throwTime, -9);
+  if (t < 0 || t >= CHAR_FX.throwTime) return;
+  const k = t / CHAR_FX.throwTime;
+  const a = k < 0.35 ? lerp(1.9, -0.45, 1 - (1 - k / 0.35) ** 2) : lerp(-0.45, 0.35, smoothstep((k - 0.35) / 0.65));
+  const reach = k < 0.35 ? lerp(1.05, 1.5, k / 0.35) : lerp(1.5, 0.95, smoothstep((k - 0.35) / 0.65));
+  const [hx, hy] = throwHand(ch, a, reach);
+  drawHand(ctx, ch, hx, hy);
 }
 
 // ---- Overlays ----
@@ -601,10 +858,10 @@ function drawEliminationModel(ctx, d, k, time) {
   ctx.scale(shrink * squash, shrink / squash);
   ctx.globalAlpha = 1 - k * 0.3;
   const gear = { character: d.character, radius: r, aim: d.aim, color: d.color, blinkSeed: 0 };
-  drawCharacterBody(ctx, r, d.color, d.pattern, time);
-  drawCharacterGear(ctx, gear, 'outfit', time, false);
-  if (!d.hat) drawCharacterGear(ctx, gear, 'head', time, false);
-  drawCharacterGear(ctx, gear, 'side', time, false);
+  const toon = toonOn(ctx, 'live', 1);
+  drawCharacterBody(toon, r, d.color, d.pattern, time, d.aim, t => drawCharacterGear(t, gear, 'outfit', time, false));
+  if (!d.hat) drawCharacterGear(toon, gear, 'head', time, false);
+  drawCharacterGear(toon, gear, 'side', time, false);
   // X eyes.
   ctx.save();
   ctx.rotate(d.aim);
@@ -651,7 +908,7 @@ function drawEliminationModel(ctx, d, k, time) {
     ctx.translate(hx, hy);
     ctx.rotate(d.spin * fly * 5);
     ctx.globalAlpha = 1 - Math.max(0, k - 0.7) / 0.3;
-    if (HAT_DRAW[d.hat]) HAT_DRAW[d.hat](ctx, r * 0.8, -Math.PI / 2, time);
+    if (HAT_DRAW[d.hat]) HAT_DRAW[d.hat](toonOn(ctx, 'live', 1), r * 0.8, -Math.PI / 2, time);
     ctx.restore();
   }
 }

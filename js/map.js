@@ -1404,12 +1404,16 @@ function inView(bounds, view) {
   return bounds[2] > view.x0 && bounds[0] < view.x1 && bounds[3] > view.y0 && bounds[1] < view.y1;
 }
 
-function drawDecals(ctx, map, view, time) {
+// `part` splits the ground for graphics.js: 'static' is everything that never moves (baked into the
+// terrain once), 'live' is the rest. Without it, both are drawn.
+const LIVE_DECALS = new Set(['conveyor', 'crack', 'dock']);
+
+function drawDecals(ctx, map, view, time, part) {
   const theme = map.theme;
-  drawHazards(ctx, map, view, time);
+  drawHazards(ctx, map, view, time, part);
   // High loot compounds sit on a paved yard with a gold and black hazard border.
   for (const d of map.decals) {
-    if (d.type !== 'compound' || !inView(d.bounds, view)) continue;
+    if (d.type !== 'compound' || part === 'live' || !inView(d.bounds, view)) continue;
     roundRectPath(ctx, d.x, d.y, d.w, d.h, 28);
     fillStroke(ctx, shade(d.color, -0.08), 5);
     ctx.save();
@@ -1438,6 +1442,9 @@ function drawDecals(ctx, map, view, time) {
     }
     ctx.stroke();
     ctx.restore();
+  }
+  for (const d of map.decals) {
+    if (d.type !== 'compound' || part === 'static' || !inView(d.bounds, view)) continue;
     // Flags on the four corners, waving.
     for (const [fx, fy] of [[d.x + 34, d.y + 34], [d.x + d.w - 34, d.y + 34], [d.x + 34, d.y + d.h - 34], [d.x + d.w - 34, d.y + d.h - 34]]) {
       const wave = Math.sin(time * 4 + fx * 0.01) * 4;
@@ -1454,7 +1461,7 @@ function drawDecals(ctx, map, view, time) {
   }
   ctx.lineCap = 'round';
   for (const d of map.decals) {
-    if (d.type !== 'path' || !inView(d.bounds, view)) continue;
+    if (d.type !== 'path' || part === 'live' || !inView(d.bounds, view)) continue;
     ctx.strokeStyle = theme.pathEdge;
     ctx.lineWidth = d.w + 12;
     ctx.beginPath();
@@ -1463,7 +1470,7 @@ function drawDecals(ctx, map, view, time) {
     ctx.stroke();
   }
   for (const d of map.decals) {
-    if (d.type !== 'path' || !inView(d.bounds, view)) continue;
+    if (d.type !== 'path' || part === 'live' || !inView(d.bounds, view)) continue;
     ctx.strokeStyle = theme.path;
     ctx.lineWidth = d.w;
     ctx.beginPath();
@@ -1471,13 +1478,14 @@ function drawDecals(ctx, map, view, time) {
     ctx.lineTo(d.x2, d.y2);
     ctx.stroke();
   }
-  if (theme.pathStyle) {
+  if (theme.pathStyle && part !== 'live') {
     for (const d of map.decals) {
       if (d.type === 'path' && inView(d.bounds, view)) drawPathMarkings(ctx, d, theme.pathStyle);
     }
   }
   for (const d of map.decals) {
     if (d.type === 'path' || !inView(d.bounds, view)) continue;
+    if (part && LIVE_DECALS.has(d.type) !== (part === 'live')) continue;
     if (d.type === 'flowers') {
       for (const dot of d.dots) {
         ctx.fillStyle = dot.color;
@@ -1562,10 +1570,10 @@ function drawPathMarkings(ctx, d, style) {
   ctx.restore();
 }
 
-function drawHazards(ctx, map, view, time) {
+function drawHazards(ctx, map, view, time, part) {
   // Beaches and scorched rims go under every pool first, then the water or lava on top.
   for (const hz of map.hazards) {
-    if (!inView(hz.bounds, view)) continue;
+    if (part === 'live' || !inView(hz.bounds, view)) continue;
     if (hz.type === 'water') {
       ctx.fillStyle = '#f2dc9b';
       if (hz.shape === 'rect') {
@@ -1583,11 +1591,14 @@ function drawHazards(ctx, map, view, time) {
       ctx.fill();
     }
   }
+  if (part === 'static') return;
+  const rippling = Gfx.on('water');
   for (const hz of map.hazards) {
     if (!inView(hz.bounds, view)) continue;
-    if (hz.type === 'water') drawWater(ctx, hz, view, time);
-    else drawLava(ctx, hz, time);
+    if (hz.type !== 'water') drawLava(ctx, hz, time);
+    else if (!rippling) drawWater(ctx, hz, view, time);
   }
+  if (rippling) drawShaderWater(ctx, Gfx.game, view);
 }
 
 function hazardPath(ctx, hz, grow = 0) {
@@ -1888,7 +1899,7 @@ function drawObstacleBases(ctx, obstacles, map, time) {
 
 const OBSTACLE_DRAW = {
   tree(ctx, ob, theme) {
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.16)';
+    ctx.fillStyle = plainShadow(0.16);
     circlePath(ctx, ob.x + 10, ob.y + 12, ob.canopy * 0.95);
     ctx.fill();
     circlePath(ctx, ob.x, ob.y, ob.r * (theme.tree.kind === 'lollipop' ? 0.45 : 0.8));
@@ -1897,7 +1908,7 @@ const OBSTACLE_DRAW = {
   car(ctx, ob) {
     const { x, y, w, h } = ob;
     const hz = ob.horizontal;
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
+    ctx.fillStyle = plainShadow(0.22);
     roundRectPath(ctx, x + 6, y + 8, w, h, 12);
     ctx.fill();
     // Wheels poke out from under the body.
@@ -1942,7 +1953,7 @@ const OBSTACLE_DRAW = {
     }
   },
   lighthouse(ctx, ob) {
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
+    ctx.fillStyle = plainShadow(0.22);
     circlePath(ctx, ob.x + 12, ob.y + 16, ob.r * 1.1);
     ctx.fill();
     circlePath(ctx, ob.x, ob.y, ob.r + 8);
@@ -1957,7 +1968,7 @@ const OBSTACLE_DRAW = {
   },
   cactus(ctx, ob, theme) {
     const t = theme.tree;
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.16)';
+    ctx.fillStyle = plainShadow(0.16);
     circlePath(ctx, ob.x + 6, ob.y + 8, ob.r * 1.2);
     ctx.fill();
     for (let i = 0; i < ob.arms; i++) {
@@ -1981,7 +1992,7 @@ const OBSTACLE_DRAW = {
     }
   },
   rock(ctx, ob, theme) {
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.18)';
+    ctx.fillStyle = plainShadow(0.18);
     circlePath(ctx, ob.x + 6, ob.y + 8, ob.r);
     ctx.fill();
     const color = shade(theme.rock, ob.tone || 0);
@@ -2018,7 +2029,7 @@ const OBSTACLE_DRAW = {
     }
   },
   crate(ctx, ob, theme) {
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.18)';
+    ctx.fillStyle = plainShadow(0.18);
     ctx.fillRect(ob.x + 5, ob.y + 7, ob.w, ob.h);
     roundRectPath(ctx, ob.x, ob.y, ob.w, ob.h, 5);
     fillStroke(ctx, theme.crate, 3);
@@ -2040,7 +2051,7 @@ const OBSTACLE_DRAW = {
     }
   },
   barrel(ctx, ob, theme) {
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.18)';
+    ctx.fillStyle = plainShadow(0.18);
     circlePath(ctx, ob.x + 5, ob.y + 7, ob.r);
     ctx.fill();
     circlePath(ctx, ob.x, ob.y, ob.r);
@@ -2099,7 +2110,7 @@ const OBSTACLE_DRAW = {
     ctx.save();
     ctx.translate(hingeX, hingeY);
     ctx.rotate(a);
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.2)';
+    ctx.fillStyle = plainShadow(0.2);
     ctx.fillRect(4, -2, length, 12);
     roundRectPath(ctx, 0, -5, length, 10, 3);
     fillStroke(ctx, ob.hp < ob.maxHp * 0.5 ? '#94603a' : '#a86b3c', 2.5);
@@ -2134,7 +2145,7 @@ const OBSTACLE_DRAW = {
     }
   },
   giftPile(ctx, ob) {
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.18)';
+    ctx.fillStyle = plainShadow(0.18);
     circlePath(ctx, ob.x + 6, ob.y + 8, ob.r);
     ctx.fill();
     for (const box of ob.boxes) {
@@ -2148,7 +2159,7 @@ const OBSTACLE_DRAW = {
     }
   },
   snowman(ctx, ob) {
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.15)';
+    ctx.fillStyle = plainShadow(0.15);
     circlePath(ctx, ob.x + 6, ob.y + 8, ob.r * 1.1);
     ctx.fill();
     circlePath(ctx, ob.x, ob.y + 4, ob.r);
@@ -2499,7 +2510,7 @@ function drawRoofs(ctx, map, view, time) {
     const w = b.w + 20;
     const h = b.h + 20;
     const style = theme.building.roofStyle;
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.2)';
+    ctx.fillStyle = plainShadow(0.2);
     if (style === 'flat') ctx.fillRect(x + 22, y + 30, w, h);
     else ctx.fillRect(x + 10, y + 14, w, h);
     if (style === 'flat') {

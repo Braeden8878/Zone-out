@@ -296,7 +296,8 @@ function squadUrgentGoal(world, bot, brain, targetDist, underFire) {
   if (!isTeamMode(world)) return null;
   const mate = reviveCandidate(world, bot);
   brain.reviveTarget = mate;
-  if (!mate) return null;
+  // No downed teammate: maybe a teammate's reboot card to pick up or take to a station.
+  if (!mate) return rebootGoal(world, bot, brain, targetDist, underFire);
   const close = dist(bot.x, bot.y, mate.x, mate.y) < SQUADS.reviveRange * 2;
   // A teammate bleeding out is worth a risk; bots only drop a close fight for it if nearly there.
   if (targetDist > SQUADS.reviveSafeRange || (!underFire && close) || mate.health < 35) return 'revive';
@@ -342,6 +343,9 @@ function squadGoalPoint(world, bot, brain, dt) {
     }
     case 'ping':
       return brain.pingGoal;
+    case 'rebootCard':
+    case 'reboot':
+      return rebootGoalPoint(world, bot, brain, dt);
     default:
       return null;
   }
@@ -484,6 +488,9 @@ function squadPlayerControls(world, player, mouse, dt) {
   const mate = nearbyDownedMate(world, player);
   world.reviveTarget = mate;
   if (mate && Input.isDown('KeyE')) reviveTick(world, player, mate, dt);
+  // Carrying reboot cards at a station: hold E (reboot.js).
+  if (!mate) rebootPlayerControls(world, player, dt);
+  else world.rebootTarget = null;
 }
 
 function nearbyDownedMate(world, ch) {
@@ -590,6 +597,7 @@ function drawPings(ctx, world) {
 // Teammates and pings on the minimap and the full map.
 function drawSquadMap(ctx, game, x, y, size, detailed) {
   if (!isTeamMode(game)) return;
+  drawRebootMap(ctx, game, x, y, size, detailed);
   const s = size / game.map.size;
   for (const p of game.pings) {
     if (p.team !== game.player.team) continue;

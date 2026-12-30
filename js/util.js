@@ -222,6 +222,11 @@ function roundRectPath(ctx, x, y, w, h, r) {
 
 // Filled shape with the chunky dark outline used across the art style.
 function fillStroke(ctx, fill, lineWidth = 3) {
+  // Characters are cel shaded (characterFx.js).
+  if (ctx.isToon) {
+    ctx.fillStroke(fill, lineWidth);
+    return;
+  }
   ctx.fillStyle = fill;
   ctx.fill();
   ctx.lineWidth = lineWidth;
@@ -294,6 +299,17 @@ class Buckets {
       if (!cell) this.cells.set(key, (cell = []));
       cell.push(obj);
     }
+  }
+
+  // Rebuilds only if something was added, taken or moved since the last time.
+  refresh(list) {
+    const was = this.last || (this.last = []);
+    let same = was.length === list.length * 3;
+    for (let i = 0, k = 0; same && i < list.length; i++, k += 3) same = was[k] === list[i] && was[k + 1] === list[i].x && was[k + 2] === list[i].y;
+    if (same) return;
+    was.length = 0;
+    for (const obj of list) was.push(obj, obj.x, obj.y);
+    this.rebuild(list);
   }
 
   query(x, y, r) {

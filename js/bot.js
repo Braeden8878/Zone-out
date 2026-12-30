@@ -639,6 +639,8 @@ function act(world, bot, brain, dt) {
     case 'revive':
     case 'regroup':
     case 'ping':
+    case 'rebootCard':
+    case 'reboot':
       if (target && wantsFight(world, bot, brain, target)) tryShoot(world, bot, brain, target, dt);
       return squadGoalPoint(world, bot, brain, dt);
     case 'ultimate': {

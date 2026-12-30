@@ -135,6 +135,10 @@ class Effects {
     if (surface === 'water') this.ring(x, y, 16, 'rgba(255, 255, 255, 0.7)', 0.35);
   }
 
+  hitStop(target, attacker) {
+    CharFx.hitStop(target, attacker);
+  }
+
   // The knocked-out character squashes, spins and pops before their loot box lands.
   death(ch, time) {
     if (this.isCulled(ch.x, ch.y)) return;

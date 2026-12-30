@@ -269,10 +269,23 @@ function gearBand(ctx, r, color, width, spread = 1.25, radius = 0.86) {
 function gearDome(ctx, r, color, cx, radius) {
   circlePath(ctx, cx, 0, radius);
   fillStroke(ctx, color, 3);
+  if (ctx.isToon) return;
   ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
   ctx.beginPath();
   ctx.ellipse(cx - radius * 0.25, -radius * 0.4, radius * 0.45, radius * 0.22, -0.3, 0, TAU);
   ctx.fill();
+}
+
+// Cel shading for a hood pulled over the round head: everything but the face opening.
+function shadeHood(ctx, r, x, rx, ry) {
+  if (!ctx.isToon) return;
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(0, 0, r - 1, 0, TAU);
+  ctx.ellipse(r * x, 0, r * rx + 1.5, r * ry + 1.5, 0, 0, TAU, true);
+  ctx.clip('evenodd');
+  ctx.shadeDisc(r);
+  ctx.restore();
 }
 
 function redCross(ctx, x, y, s) {
@@ -281,26 +294,37 @@ function redCross(ctx, x, y, s) {
   ctx.fillRect(x - s, y - s * 0.3, s * 2, s * 0.6);
 }
 
-// Flowing tails (scarf ends, cape) sway with time and stream out more while moving.
+// Flowing tails (scarf ends, cape) drift with time and swing on a spring behind every move and turn.
 function swayOf(ch, time, moving, speed = 6) {
-  return Math.sin(time * speed + (ch.blinkSeed || 0) * 10) * (moving ? 0.28 : 0.12);
+  const fx = CharFx.of(ch);
+  return Math.sin(time * speed + (ch.blinkSeed || 0) * 10) * (moving ? 0.1 : 0.06) + (fx ? fx.sway : 0);
+}
+
+// How far tails and capes stream out: longer when running ahead, bunched up when backing away.
+function streamOf(ch) {
+  const fx = CharFx.of(ch);
+  return fx ? fx.stream : 0;
 }
 
 const CHARACTER_GEAR = {
   // Scout: a long scarf whose two tails stream behind, goggles pushed up, a spiky tuft of hair.
   scout: {
     back(ctx, r, ch, time, moving) {
+      // Two long tails in a V, each lagging a little differently.
       const color = CHARACTERS.scout.color;
-      const len = moving ? 1.25 : 0.95;
-      for (const [side, phase] of [[-1, 0], [1, 1.7]]) {
-        const sway = Math.sin(time * 7 + phase + (ch.blinkSeed || 0) * 10) * (moving ? 0.35 : 0.15);
+      const len = 0.98 + streamOf(ch) * 0.22;
+      const swing = swayOf(ch, time, moving, 7);
+      for (const [side, late] of [[-1, 0.75], [1, 1.1]]) {
+        const s = swing * late + Math.sin(time * 9 + side) * (moving ? 0.07 : 0.02);
+        const tip = side * 0.72 + s * 1.7;
         ctx.beginPath();
-        ctx.moveTo(-r * 0.7, side * r * 0.18);
-        ctx.quadraticCurveTo(-r * (0.95 + len * 0.4), side * r * (0.3 + sway), -r * (0.85 + len), side * r * (0.32 + sway * 1.8));
-        ctx.lineTo(-r * (0.78 + len), side * r * (0.06 + sway * 1.8));
-        ctx.quadraticCurveTo(-r * (0.9 + len * 0.3), side * r * (0.08 + sway), -r * 0.7, -side * r * 0.02);
+        ctx.moveTo(-r * 0.66, side * r * 0.3);
+        ctx.quadraticCurveTo(-r * (0.8 + len * 0.45), r * (side * 0.56 + s * 0.5), -r * (0.86 + len), r * (tip + side * 0.26));
+        ctx.lineTo(-r * (0.74 + len), r * tip);
+        ctx.lineTo(-r * (0.8 + len), r * (tip - side * 0.28));
+        ctx.quadraticCurveTo(-r * (0.8 + len * 0.35), r * (side * 0.12 + s * 0.4), -r * 0.7, -side * r * 0.05);
         ctx.closePath();
-        fillStroke(ctx, side < 0 ? color : shade(color, -0.15), 2.5);
+        fillStroke(ctx, side < 0 ? color : shade(color, -0.12), 2);
       }
     },
     outfit(ctx, r) {
@@ -383,22 +407,39 @@ const CHARACTER_GEAR = {
     },
     side(ctx, r) {
       const steel = CHARACTER_LOOKS.tank.steel;
+      // Slabs of armour much wider than the body, each with a raised ridge and rivets.
       for (const s of [-1, 1]) {
-        roundRectPath(ctx, -r * 0.42, s * r * 0.98 - r * 0.24, r * 0.74, r * 0.48, r * 0.2);
+        const edge = s > 0 ? 0.74 : -1.46;
+        roundRectPath(ctx, -r * 0.78, r * edge, r * 1.22, r * 0.72, r * 0.17);
         fillStroke(ctx, steel, 3);
-        ctx.fillStyle = shade(steel, -0.25);
-        ctx.fillRect(-r * 0.34, s * r * 0.98 - r * 0.03 - (s > 0 ? 0 : 0), r * 0.58, r * 0.08);
+        roundRectPath(ctx, -r * 0.6, s * r * 1.22 - r * 0.13, r * 0.86, r * 0.26, r * 0.08);
+        fillStroke(ctx, shade(steel, 0.14), 2);
         ctx.fillStyle = '#e6ebf2';
-        for (const x of [-0.28, 0.2]) {
-          circlePath(ctx, r * x, s * r * 0.98 + s * r * 0.12, 1.6);
+        for (const x of [-0.62, 0.28]) {
+          circlePath(ctx, r * x, s * r * 0.92, 1.6);
           ctx.fill();
         }
       }
     },
   },
 
-  // Medic: a white cap with a red cross, a white coat collar, gloves and a med bag at the hip.
+  // Medic: a white cap with a red cross, a white coat collar, gloves, a med bag at the hip and a big
+  // cross-shaped field pack on the back.
   medic: {
+    back(ctx, r, ch, time, moving) {
+      ctx.save();
+      ctx.translate(-r * 1.12, 0);
+      ctx.rotate(-swayOf(ch, time, moving, 3) * 0.3);
+      const a = r * 0.3;
+      const b = r * 0.86;
+      ctx.beginPath();
+      for (const [x, y] of [[-a, -b], [a, -b], [a, -a], [b, -a], [b, a], [a, a], [a, b], [-a, b], [-a, a], [-b, a], [-b, -a], [-a, -a]]) ctx.lineTo(x, y);
+      ctx.closePath();
+      fillStroke(ctx, '#ffffff', 3);
+      ctx.translate(-r * 0.3, 0);
+      redCross(ctx, 0, 0, r * 0.3);
+      ctx.restore();
+    },
     outfit(ctx, r) {
       gearBand(ctx, r, '#ffffff', 7, 1.3, 0.84);
       ctx.strokeStyle = INK;
@@ -422,7 +463,7 @@ const CHARACTER_GEAR = {
     },
   },
 
-  // Engineer: a yellow hard hat with a lamp, a tool belt and a big wrench at the hip.
+  // Engineer: a yellow hard hat with a lamp, a tool belt and a huge wrench across the back.
   engineer: {
     outfit(ctx, r) {
       gearBand(ctx, r, CHARACTER_LOOKS.engineer.belt, 6, 1.5, 0.8);
@@ -449,38 +490,56 @@ const CHARACTER_GEAR = {
       circlePath(ctx, r * 0.36, 0, r * 0.12);
       fillStroke(ctx, '#fff3b0', 2);
     },
-    side(ctx, r) {
+    back(ctx, r, ch, time, moving) {
+      // A huge wrench slung across the back: open jaws on one side, a ring on the other.
+      const metal = '#aeb6c2';
       ctx.save();
-      ctx.translate(-r * 0.25, -r * 0.95);
-      ctx.rotate(-0.5);
-      roundRectPath(ctx, -r * 0.08, -r * 0.1, r * 0.62, r * 0.2, 3);
-      fillStroke(ctx, '#aeb6c2', 2.5);
+      ctx.translate(-r * 0.78, 0);
+      ctx.rotate(-0.42 - swayOf(ch, time, moving, 3) * 0.25);
+      circlePath(ctx, 0, r * 1.5, r * 0.36);
+      fillStroke(ctx, metal, 3);
+      roundRectPath(ctx, -r * 0.18, -r * 1.35, r * 0.36, r * 2.65, r * 0.08);
+      fillStroke(ctx, metal, 3);
       ctx.beginPath();
-      ctx.arc(r * 0.6, 0, r * 0.2, 0.7, TAU - 0.7);
+      ctx.moveTo(-r * 0.24, -r * 1.05);
+      ctx.lineTo(-r * 0.56, -r * 1.4);
+      ctx.lineTo(-r * 0.5, -r * 1.95);
+      ctx.lineTo(-r * 0.2, -r * 1.9);
+      ctx.lineTo(-r * 0.2, -r * 1.5);
+      ctx.lineTo(r * 0.2, -r * 1.5);
+      ctx.lineTo(r * 0.2, -r * 1.9);
+      ctx.lineTo(r * 0.5, -r * 1.95);
+      ctx.lineTo(r * 0.56, -r * 1.4);
+      ctx.lineTo(r * 0.24, -r * 1.05);
       ctx.closePath();
-      fillStroke(ctx, '#aeb6c2', 2.5);
+      fillStroke(ctx, metal, 3);
+      ctx.fillStyle = INK;
+      circlePath(ctx, 0, r * 1.5, r * 0.15);
+      ctx.fill();
       ctx.restore();
     },
   },
 
-  // Marksman: a pointed hood, a short cape that sways behind and a scope eyepiece.
+  // Marksman: a pointed hood, a leafy cape that narrows to a long point and a scope eyepiece.
   marksman: {
     back(ctx, r, ch, time, moving) {
       const hood = CHARACTER_LOOKS.marksman.hood;
       const sway = swayOf(ch, time, moving, 4);
+      // A camouflage cape cut into big leaves, narrowing to one long point.
+      const far = 1.95 + streamOf(ch) * 0.2;
       ctx.beginPath();
-      ctx.moveTo(-r * 0.2, -r * 0.92);
-      ctx.quadraticCurveTo(-r * 1.05, -r * (1.05 - sway), -r * (1.45 + Math.abs(sway) * 0.3), -r * (0.35 - sway));
-      ctx.lineTo(-r * 1.3, r * (0.15 + sway));
-      ctx.lineTo(-r * (1.45 + Math.abs(sway) * 0.3), r * (0.6 + sway));
-      ctx.quadraticCurveTo(-r * 1.05, r * (1.05 + sway), -r * 0.2, r * 0.92);
+      ctx.moveTo(-r * 0.1, -r * 0.96);
+      const edge = [[-0.62, -1.24], [-0.78, -0.86], [-1.2, -0.98], [-1.22, -0.52], [-1.62, -0.5], [-1.56, -0.18]];
+      for (const [x, y] of edge) ctx.lineTo(r * x, r * (y - (x + 0.4) * sway * 0.55));
+      ctx.lineTo(-r * far, r * sway * 1.25);
+      for (const [x, y] of edge.reverse()) ctx.lineTo(r * x, r * (-y - (x + 0.4) * sway * 0.55));
+      ctx.lineTo(-r * 0.1, r * 0.96);
       ctx.closePath();
       fillStroke(ctx, shade(hood, -0.12), 3);
-      // A few leaf scraps on the cape.
       ctx.fillStyle = shade(hood, 0.2);
-      for (const [x, y] of [[-1.1, -0.5], [-1.2, 0.35], [-0.95, 0.75]]) {
+      for (const [x, y] of [[-1.05, -0.5], [-1.3, 0.2], [-0.95, 0.62]]) {
         ctx.beginPath();
-        ctx.ellipse(r * x, r * (y + sway), r * 0.14, r * 0.07, 0.6, 0, TAU);
+        ctx.ellipse(r * x, r * (y + sway * 0.6), r * 0.15, r * 0.08, 0.6, 0, TAU);
         ctx.fill();
       }
     },
@@ -500,6 +559,7 @@ const CHARACTER_GEAR = {
       ctx.ellipse(r * 0.38, 0, r * 0.58, r * 0.7, 0, 0, TAU);
       ctx.stroke();
       ctx.restore();
+      shadeHood(ctx, r, 0.38, 0.58, 0.7);
       // The hood's point at the back.
       ctx.beginPath();
       ctx.moveTo(-r * 0.78, -r * 0.42);
@@ -527,8 +587,20 @@ const CHARACTER_GEAR = {
     },
   },
 
-  // Brawler: an orange mohawk, a tank-top strap, white hand wraps and a plaster on the cheek.
+  // Brawler: a tall orange mohawk, a tank-top strap, white hand wraps, a plaster on the cheek and a
+  // pair of boxing gloves slung over the shoulders.
   brawler: {
+    back(ctx, r, ch, time, moving) {
+      const swing = swayOf(ch, time, moving, 5);
+      for (const s of [-1, 1]) {
+        const x = -r * (0.62 + swing * 0.2 * s);
+        const y = s * r * 1.12 + swing * r * 0.35;
+        circlePath(ctx, x, y, r * 0.42);
+        fillStroke(ctx, '#d62839', 3);
+        circlePath(ctx, x + r * 0.34, y + s * r * 0.12, r * 0.19);
+        fillStroke(ctx, '#d62839', 2.5);
+      }
+    },
     outfit(ctx, r) {
       ctx.save();
       circlePath(ctx, 0, 0, r - 2);
@@ -557,15 +629,15 @@ const CHARACTER_GEAR = {
       ctx.beginPath();
       ctx.moveTo(r * 0.22, 0);
       ctx.quadraticCurveTo(r * 0.05, -r * 0.14, -r * 0.55, -r * 0.24);
-      ctx.lineTo(-r * 0.7, -r * 0.34);
-      ctx.lineTo(-r * 0.8, -r * 0.22);
-      ctx.lineTo(-r * 1.22, -r * 0.24);
-      ctx.lineTo(-r * 0.98, -r * 0.06);
-      ctx.lineTo(-r * 1.3, 0);
-      ctx.lineTo(-r * 0.98, r * 0.06);
-      ctx.lineTo(-r * 1.22, r * 0.24);
-      ctx.lineTo(-r * 0.8, r * 0.22);
-      ctx.lineTo(-r * 0.7, r * 0.34);
+      ctx.lineTo(-r * 0.72, -r * 0.5);
+      ctx.lineTo(-r * 0.9, -r * 0.3);
+      ctx.lineTo(-r * 1.5, -r * 0.55);
+      ctx.lineTo(-r * 1.16, -r * 0.14);
+      ctx.lineTo(-r * 1.78, 0);
+      ctx.lineTo(-r * 1.16, r * 0.14);
+      ctx.lineTo(-r * 1.5, r * 0.55);
+      ctx.lineTo(-r * 0.9, r * 0.3);
+      ctx.lineTo(-r * 0.72, r * 0.5);
       ctx.lineTo(-r * 0.55, r * 0.24);
       ctx.quadraticCurveTo(r * 0.05, r * 0.14, r * 0.22, 0);
       ctx.closePath();
@@ -576,6 +648,7 @@ const CHARACTER_GEAR = {
       ctx.moveTo(r * 0.05, 0);
       ctx.lineTo(-r * 0.9, 0);
       ctx.stroke();
+      if (ctx.isToon) return;
       ctx.fillStyle = 'rgba(255, 255, 255, 0.4)';
       ctx.beginPath();
       ctx.ellipse(-r * 0.3, -r * 0.1, r * 0.3, r * 0.05, -0.1, 0, TAU);
@@ -599,11 +672,12 @@ const CHARACTER_GEAR = {
       ctx.beginPath();
       ctx.moveTo(-r * 0.1, -r * 0.95);
       ctx.quadraticCurveTo(-r * 1.1, -r * (1.15 - sway), -r * 1.35, -r * (0.7 - sway));
-      // Ragged hem: a zigzag down the back edge.
-      const teeth = 6;
-      for (let i = 0; i <= teeth; i++) {
-        const y = -0.7 + (1.4 * i) / teeth + sway;
-        ctx.lineTo(-r * (i % 2 ? 1.25 : 1.6 + Math.abs(sway) * 0.4), r * y);
+      // Ragged hem: long and short tatters down the back edge.
+      const rags = [1.5, 1.18, 1.95, 1.22, 1.7, 1.2, 2.05, 1.25, 1.55];
+      for (let i = 0; i < rags.length; i++) {
+        const y = -0.85 + (1.7 * i) / (rags.length - 1);
+        const out = rags[i] + (i % 2 ? 0 : streamOf(ch) * 0.2 + Math.sin(time * 3 + i * 2) * 0.05);
+        ctx.lineTo(-r * out, r * (y + sway * out * 0.8));
       }
       ctx.quadraticCurveTo(-r * 1.1, r * (1.15 + sway), -r * 0.1, r * 0.95);
       ctx.closePath();
@@ -636,6 +710,8 @@ const CHARACTER_GEAR = {
       ctx.ellipse(r * 0.46, 0, r * 0.5, r * 0.62, 0, 0, TAU);
       ctx.stroke();
       ctx.restore();
+      shadeHood(ctx, r, 0.46, 0.5, 0.62);
+      if (ctx.isToon) return;
       // A soft highlight on the top of the hood.
       ctx.fillStyle = 'rgba(255, 255, 255, 0.18)';
       ctx.beginPath();
@@ -666,11 +742,19 @@ const CHARACTER_GEAR = {
     },
   },
 
-  // Trapper: a fur hat with ear flaps, a rope bandolier, a coil of rope on the back and a steel
+  // Trapper: a fur hat with ear flaps, a rope bandolier, a ringed tail, a coil of rope and a steel
   // trap at the hip.
   trapper: {
-    back(ctx, r) {
+    back(ctx, r, ch, time, moving) {
       const rope = CHARACTER_LOOKS.trapper.rope;
+      // The hat's long ringed tail, curling off to one side.
+      const swing = swayOf(ch, time, moving, 4);
+      const at = k => [-r * (0.7 + k * (0.95 + streamOf(ch) * 0.15)), r * (-0.25 - k * k * 0.75 + swing * k * 1.5)];
+      for (let i = 0; i <= 5; i++) {
+        const [x, y] = at(1 - i / 5);
+        circlePath(ctx, x, y, r * [0.2, 0.31, 0.34, 0.33, 0.29, 0.25][i]);
+        fillStroke(ctx, i % 2 ? CHARACTER_LOOKS.trapper.fur : '#5b4030', 2.5);
+      }
       circlePath(ctx, -r * 0.95, r * 0.42, r * 0.36);
       fillStroke(ctx, rope, 3);
       ctx.strokeStyle = shade(rope, -0.3);
@@ -713,7 +797,7 @@ const CHARACTER_GEAR = {
       // Ear flaps first, under the hat.
       for (const s of [-1, 1]) {
         ctx.beginPath();
-        ctx.ellipse(-r * 0.15, s * r * 0.8, r * 0.34, r * 0.24, 0, 0, TAU);
+        ctx.ellipse(-r * 0.12, s * r * 1.0, r * 0.32, r * 0.36, 0, 0, TAU);
         fillStroke(ctx, look.fur, 2.5);
       }
       gearDome(ctx, r, look.hat, -r * 0.3, r * 0.62);
@@ -756,21 +840,25 @@ const CHARACTER_GEAR = {
   // dynamite strapped to the back.
   demolitionist: {
     back(ctx, r, ch, time) {
-      for (const y of [-0.3, -0.02, 0.26]) {
-        roundRectPath(ctx, -r * 1.42, r * y - r * 0.12, r * 0.7, r * 0.26, r * 0.1);
+      for (const [y, out] of [[-0.32, 1.62], [0.3, 1.62], [-0.01, 1.78]]) {
+        roundRectPath(ctx, -r * out, r * y - r * 0.17, r * (out - 0.7), r * 0.34, r * 0.1);
         fillStroke(ctx, '#d62828', 2.5);
       }
       ctx.fillStyle = INK;
-      ctx.fillRect(-r * 1.14, -r * 0.44, r * 0.12, r * 0.84);
+      ctx.fillRect(-r * 1.24, -r * 0.5, r * 0.13, r * 0.98);
       // A fuse with a little spark.
       ctx.strokeStyle = '#5a4630';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(-r * 1.42, -r * 0.3);
-      ctx.quadraticCurveTo(-r * 1.7, -r * 0.45, -r * 1.62, -r * 0.7);
+      ctx.moveTo(-r * 1.6, -r * 0.35);
+      ctx.quadraticCurveTo(-r * 1.95, -r * 0.5, -r * 1.75, -r * 0.88);
       ctx.stroke();
+      this.spark(ctx, r, time);
+    },
+    // The burning end flickers, so it is drawn fresh over the baked bundle.
+    spark(ctx, r, time) {
       ctx.fillStyle = Math.sin(time * 20) > 0 ? '#ffd166' : '#ff8c42';
-      circlePath(ctx, -r * 1.62, -r * 0.7, 2.6);
+      circlePath(ctx, -r * 1.75, -r * 0.88, 3);
       ctx.fill();
     },
     outfit(ctx, r) {
@@ -809,8 +897,9 @@ const CHARACTER_GEAR = {
       ctx.stroke();
       for (const s of [-1, 1]) {
         ctx.beginPath();
-        ctx.ellipse(-r * 0.12, s * r * 0.92, r * 0.26, r * 0.2, 0, 0, TAU);
+        ctx.ellipse(-r * 0.12, s * r * 1.04, r * 0.36, r * 0.3, 0, 0, TAU);
         fillStroke(ctx, muffs, 2.5);
+        if (ctx.isToon) continue;
         ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
         ctx.beginPath();
         ctx.ellipse(-r * 0.18, s * r * 0.92 - r * 0.06, r * 0.1, r * 0.05, 0, 0, TAU);
@@ -833,13 +922,13 @@ const CHARACTER_GEAR = {
   survivor: {
     back(ctx, r, ch, time, moving) {
       const roll = CHARACTER_LOOKS.survivor.roll;
-      roundRectPath(ctx, -r * 1.32, -r * 0.78, r * 0.5, r * 1.56, r * 0.24);
+      roundRectPath(ctx, -r * 1.42, -r * 1.3, r * 0.62, r * 2.6, r * 0.28);
       fillStroke(ctx, roll, 3);
       ctx.strokeStyle = shade(roll, -0.3);
       ctx.lineWidth = 2;
-      for (const y of [-0.45, 0, 0.45]) {
+      for (const y of [-1.02, -0.5, 0.5, 1.02]) {
         ctx.beginPath();
-        ctx.moveTo(-r * 1.3, r * y);
+        ctx.moveTo(-r * 1.4, r * y);
         ctx.lineTo(-r * 0.84, r * y);
         ctx.stroke();
       }
@@ -976,23 +1065,27 @@ const CHARACTER_GEAR = {
     },
   },
 
-  // Commander: a peaked officer's cap with a gold star, gold epaulettes, a sash and a short red cape.
+  // Commander: a peaked officer's cap with a gold star, gold epaulettes, a sash and a red swallowtail cape.
   commander: {
     back(ctx, r, ch, time, moving) {
       const look = CHARACTER_LOOKS.commander;
       const sway = swayOf(ch, time, moving, 4);
+      // Flares out to two sharp corners with a deep notch between them.
+      const out = 1.72 + streamOf(ch) * 0.22;
       ctx.beginPath();
-      ctx.moveTo(-r * 0.1, -r * 0.95);
-      ctx.quadraticCurveTo(-r * 1.0, -r * (1.05 - sway), -r * (1.3 + Math.abs(sway) * 0.3), -r * (0.5 - sway));
-      ctx.lineTo(-r * (1.3 + Math.abs(sway) * 0.3), r * (0.5 + sway));
-      ctx.quadraticCurveTo(-r * 1.0, r * (1.05 + sway), -r * 0.1, r * 0.95);
+      ctx.moveTo(-r * 0.1, -r * 0.9);
+      ctx.quadraticCurveTo(-r * 0.9, -r * (0.85 - sway * 0.6), -r * out, -r * (1.32 - sway * 1.3));
+      ctx.lineTo(-r * 1.12, r * sway * 0.9);
+      ctx.lineTo(-r * out, r * (1.32 + sway * 1.3));
+      ctx.quadraticCurveTo(-r * 0.9, r * (0.85 + sway * 0.6), -r * 0.1, r * 0.9);
       ctx.closePath();
       fillStroke(ctx, look.cape, 3);
       ctx.strokeStyle = look.gold;
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(-r * (1.22 + Math.abs(sway) * 0.3), -r * (0.45 - sway));
-      ctx.lineTo(-r * (1.22 + Math.abs(sway) * 0.3), r * (0.45 + sway));
+      ctx.moveTo(-r * (out - 0.18), -r * (1.16 - sway * 1.2));
+      ctx.lineTo(-r * 1.0, r * sway * 0.8);
+      ctx.lineTo(-r * (out - 0.18), r * (1.16 + sway * 1.2));
       ctx.stroke();
     },
     outfit(ctx, r) {
@@ -1028,10 +1121,6 @@ const CHARACTER_GEAR = {
       ctx.beginPath();
       ctx.ellipse(-r * 0.22, 0, r * 0.5, r * 0.58, 0, -1.1, 1.1);
       ctx.stroke();
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.2)';
-      ctx.beginPath();
-      ctx.ellipse(-r * 0.4, -r * 0.3, r * 0.28, r * 0.12, -0.4, 0, TAU);
-      ctx.fill();
       // A five-point star on the front of the cap.
       ctx.save();
       ctx.translate(r * 0.2, 0);
@@ -1081,20 +1170,28 @@ function drawGloveDetail(ctx, ch, x, y, size) {
 // all its gear, facing right.
 function drawCharacterPortrait(ctx, id, size, color = '#ffd8a8', time = 0) {
   const r = 22;
-  const s = size / (r * 3.2);
-  const fake = {
-    character: id, radius: r, aim: 0, color, pattern: null, blinkSeed: 0.3, health: 100, alive: true,
-    lastHurt: -9, botType: null,
+  const s = size / (r * 3.85);
+  const paint = t => {
+    const fake = {
+      character: id, radius: r, aim: 0, color, pattern: null, blinkSeed: 0.3, health: 100, alive: true,
+      lastHurt: -9, botType: null,
+    };
+    // The back gear reaches further than the face does.
+    t.translate(r * 0.42, 0);
+    const c = t.c;
+    t.lineScale = CHAR_FX.outerLine;
+    drawCharacterGear(t, fake, 'back', time, false);
+    t.lineScale = 1;
+    drawCharacterBody(t, r, color, null, time, 0, t2 => drawCharacterGear(t2, fake, 'outfit', time, false));
+    drawCharacterGear(t, fake, 'head', time, false);
+    drawCharacterFace(c, fake, time, 0);
+    drawCharacterGear(c, fake, 'face', time, false);
+    drawCharacterGear(t, fake, 'side', time, false);
   };
   ctx.save();
   ctx.scale(s, s);
-  ctx.translate(r * 0.25, 0);
-  drawCharacterGear(ctx, fake, 'back', time, false);
-  drawCharacterBody(ctx, r, color, null, time);
-  drawCharacterGear(ctx, fake, 'outfit', time, false);
-  drawCharacterGear(ctx, fake, 'head', time, false);
-  drawCharacterFace(ctx, fake, time, 0);
-  drawCharacterGear(ctx, fake, 'face', time, false);
-  drawCharacterGear(ctx, fake, 'side', time, false);
+  useCharLight(ctx);
+  // The team list draws these every frame, so they are kept like any other baked layer.
+  drawLayer(ctx, `portrait:${id}:${color}`, r, 0, 0, layerScale(ctx), paint, 'plain', 1);
   ctx.restore();
 }

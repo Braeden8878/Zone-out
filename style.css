@@ -3922,3 +3922,34 @@ p {
 .end-card .end-stats { grid-area: stats; margin: 0; }
 .end-card .end-xp { grid-area: xp; margin: 0; align-self: stretch; }
 .end-card > .menu-row { grid-area: buttons; margin-top: 16px; }
+
+/* Effect switches in Settings */
+
+.gfx-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 0 var(--space-3);
+}
+
+.gfx-grid .setting {
+  justify-content: space-between;
+  font-size: var(--fs-md);
+}
+
+.gfx-grid .setting > span:first-child {
+  width: auto;
+}
+
+.gfx-note {
+  margin-top: 0;
+}
+
+/* Your character on the results screen, to the left of the placement. */
+.end-character {
+  grid-area: place;
+  justify-self: start;
+  align-self: center;
+  width: 118px;
+  height: 104px;
+  margin: -8px 0 4px;
+}

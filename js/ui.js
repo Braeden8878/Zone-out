@@ -82,6 +82,7 @@ function drawHud(ctx, game, width, height) {
     drawConsumables(ctx, player, w - 250, h - 76);
     drawPrompt(ctx, game, w / 2, h - 176);
     drawUseLabel(ctx, player, w / 2, h - 212);
+    drawRebootHud(ctx, game, w, h);
   } else {
     drawSpectating(ctx, game, w, h);
   }
@@ -815,6 +816,9 @@ function drawSpectating(ctx, game, w, h) {
   } else {
     label(ctx, 'The storm got you', w / 2, y + 60, '#ffffff', 'center', 16);
   }
+  // Duos and Squads: whether a teammate can still bring you back.
+  const reboot = rebootSpectateLine(game);
+  if (reboot) drawOutlinedText(ctx, reboot.text, w / 2, y - 18, 18, reboot.color, 'center', FONT_BODY);
   const hintAlpha = game.spectateHint ? 1 : 0.6;
   ctx.globalAlpha = hintAlpha;
   label(ctx, 'LEFT / RIGHT or CLICK to switch player', w / 2, y + 94, '#d8d4e6', 'center', 11);

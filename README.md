@@ -34,8 +34,11 @@ A few things are different online:
 
 - **No pausing.** Esc still opens the menu, but the match carries on.
 - **Back to Lobby.** After a match, **Back to Lobby** returns everyone to the same lobby for another round.
+- **End Match.** Once every human player is out (only bots left fighting), the host gets an **End Match** button next to Results and Play Again. It ends the match for everyone straight away, with the results screen as usual, instead of waiting for the bots to finish.
 - **Reconnecting.** If your connection drops or you refresh the page, the game reconnects you to your match by itself. While it's reconnecting, a notice shows at the top of the screen. Your character stays in the match in the meantime.
 - **Ping.** Your round trip time to the server shows in the top left corner during a match: white under 120 ms, yellow up to 250 ms, red above that.
+- **Connection stats (N).** Press **N** in an online match for a panel that tells a slow computer apart from a bad connection. *This computer:* frame rate, the slowest frame, and how long drawing and the game take each frame. *Connection:* ping (typical, and its low and high), how many updates arrive each second out of how many the server sends, how unevenly they arrive and how many long gaps there were, how often other players froze because no newer update had arrived, how often you were pulled back to where the server says you are, and the download speed. A yellow line at the bottom says which one looks like the problem. Red lines are the ones out of the normal range.
+- **Testing a bad connection.** Never test multiplayer straight on localhost: with no delay and a fast computer, lag doesn't show. Start the server with `ZONE_OUT_SIM=1` to give every player an 80 to 150 ms ping, 20 to 50 ms of jitter and 1 to 3% lost messages, and to hold the server to a free host's share of a CPU (`server/badnet.js` lists the settings). `node tests/lag/lag.mjs mytest . 8093` plays a match that way in two Chrome windows, logs every position drawn, and reports freezes, jumps, pull-backs, ping and server update times. Give it an `https://` address instead of `.` to test the real server.
 
 ### Running the server on your computer (friends on the same Wi-Fi)
 
@@ -77,7 +80,7 @@ Good to know:
 
 - **The link changes every time** you start it, so send the new one each time.
 - **Your PC must stay on and awake** while people play. Ping is best for you and for friends who live nearby.
-- It runs at 30 updates a second, since your PC has CPU to spare.
+- It runs at 60 updates a second, since your PC has CPU to spare. That cuts the wait for the next update, so the ping your friends see is about 10-15 ms lower than at 30 (and about 20 ms lower than Render's 20). Each friend needs about 75 KB/s (0.6 Mbps) of your upload speed.
 - If you close the window with the X instead of pressing Enter, the server keeps running hidden until the next time you start it (it cleans up then), or until you restart the PC.
 - To change the dev password, delete `%LOCALAPPDATA%\ZoneOut\dev-password.txt` and start it again. Logs are in the same folder.
 
@@ -311,6 +314,7 @@ Hidden cheats for messing around, in single player and online, behind a password
 - Teleport: press **Teleport**, then click a spot on the screen, the minimap or the big map (M)
 - Spawn a supply drop next to you
 - Kill all bots (except bots on your own team)
+- Eliminate me (goes out like a storm elimination, for trying reboots and End Match)
 - **Profile:** set your level (type one, or press a button for each level that unlocks a character) and add coins. This works in the menus too, so you can show unlocking characters in a demo. Each level gained gives its normal coins and Battle Pass items, and levels that unlock a character show the unlock popup.
 
 The toggles carry over from match to match.
@@ -351,11 +355,12 @@ When the server starts, it prints whether online dev controls are on.
 ## How online play works
 
 - The server (`server/server.js`) is plain Node.js with no packages. Its WebSocket code is in `server/ws.js`.
-- For each match, `server/sandbox.js` loads the game's own scripts (everything in `index.html` except `online.js` and `devPanel.js`), and `server/world.js` runs a full match with them, 30 times a second.
-- Browsers send their keys and mouse about 60 times a second. The server sends back only what changed since its last update, packed by `js/netcode.js`. That comes to about 35 KB/s per player.
+- For each match, `server/sandbox.js` loads the game's own scripts (everything in `index.html` except `online.js`, `devPanel.js`, `graphics.js` and `characterFx.js`), and `server/world.js` runs a full match with them, 30 times a second.
+- Browsers send their keys and mouse about 30 times a second, and at once when a key changes. The server sends back only what changed since its last update, packed by `js/netcode.js`. That comes to about 35 KB/s per player.
 - Every browser builds the map itself from the match's seed. After that, only changes travel: a broken wall, an opened door, a picked-up item.
-- **Prediction:** your own character moves the moment you press a key. If the server disagrees, it's eased back into place. Your own shots from regular guns also fire the moment you click: the flash, sound, recoil and bullet all happen in your browser straight away, using the same firing code and rate as the server. The server still decides what gets hit, and it doesn't echo those shots back to you. Bows, the minigun, burst guns, rockets and Mythics wait for the server, because their timing depends on a draw, spin-up or burst.
-- **Interpolation:** everyone else is shown a tenth of a second in the past, blended smoothly between server updates.
+- **Prediction:** your own character moves the moment you press a key. Every update says where the server has you after your last input it played, and your browser redoes the later ones from there with the same `walk` code (`js/player.js`), so you're only corrected when something else moved you. Your own shots from regular guns also fire the moment you click: the flash, sound, recoil and bullet all happen in your browser straight away, using the same firing code and rate as the server. The server still decides what gets hit, and it doesn't echo those shots back to you. Bows, the minigun, burst guns, rockets and Mythics wait for the server, because their timing depends on a draw, spin-up or burst.
+- **Interpolation:** everyone else is shown 0.09 to 0.35 seconds in the past, blended smoothly between server updates. Each browser picks the delay from how unevenly its own updates arrive.
+- **A busy server:** the match never slows down. When the server is late it takes a longer step, and it settles on the most updates a second it can send evenly (20, 15, 12 or 10). Bots far from every player take fewer, bigger turns. Press **N** in a match to see the server's update rate and how long each one takes.
 - Effects and sounds arrive as events. Hit markers, damage numbers and pickups that are only about you are sent only to you.
 - Inventory, loot box and merge actions are sent to the server as commands. The server runs them with the same `runPlayerCommand` code that single player uses.
 - The browser side lives in `js/online.js`: the lobby screens, the connection, prediction, interpolation and the ping readout. The dev cheats are in `js/dev.js`, which the server and single player share, and their panel is in `js/devPanel.js`.
@@ -609,6 +614,7 @@ Pick the mode on the main menu. Every mode is offline, and your teammates are bo
 - **No friendly fire.** Your bullets, explosions and Mythics never hurt your own team.
 - **Knockdowns.** In a team, dropping to 0 health knocks you down instead of eliminating you, as long as a teammate is still standing. Downed players crawl at about a quarter of normal speed, can't shoot, heal or loot, and bleed out after 25 seconds (a red ring shows how long is left). Enemies can finish them off. The knock is shown in the kill feed.
 - **Revives.** Stand next to a downed teammate and hold **E** for 4 seconds to get them back up with 30 health (Medics take 3.2). Bleeding out pauses completely while someone is reviving you, and picks up again only if they stop or get interrupted. A green progress ring and a "Being revived" label float over anyone being revived, for everyone to see. Your bot teammates come to revive you as soon as it's safe enough (or straight away if you're about to bleed out), and they revive each other. Downed bots crawl toward their team.
+- **Reboots.** An eliminated teammate drops a **reboot card** where they fell. It floats there for 90 seconds, shown to their team (and on the minimap as a white card). Walk over it to pick it up, then take it to one of the six **Reboot Stations** (green circles with a cross on the minimap and full map, placed in the open near named locations) and hold **E** for 6 seconds. Everyone whose card you carry comes back next to the station with 100 health, no shield and just their melee weapon, and nothing can hurt them for 3 seconds. Getting hit while rebooting starts it over, and a progress ring over the station shows everyone what's happening. After each reboot a station recharges for 40 seconds (its ring fills up orange). When the storm reaches its fourth circle every station shuts down and all cards disappear, so reboots are only for the first part of the match. If whoever carries your card is eliminated, it drops where they fell. Your bot teammates pick up cards and reboot you (and each other) when no enemy is close. While you're out, the spectate panel tells you where your card is. Reboots work the same online.
 - **Team wipes.** A team is out when no one on it is left standing: any downed members are eliminated at once. The last team with anyone left wins, and your placement is your team's placement (out of 16 or 8 teams).
 - **Pings.** Press **Q** or the middle mouse button to ping the spot under your cursor. It snaps to an enemy (tracking them for 8 seconds) or to an item or chest nearby. Pings show in the world and on the minimap and full map, and your teammates head to any spot or item you ping. In team modes the melee weapon moves to **V**.
 - **HUD.** Teammates have a green ring at their feet and their name over their heads, and enemy teams have their own coloured rings. A panel under the zone panel shows each teammate's health and shields (or DOWN with their bleed-out bar, or REVIVING), and teammates show on the minimap as green arrows (a red cross when they're down). A TEAMS counter sits next to ALIVE. When you're down, the screen goes red at the edges and shows your bleed-out and revive progress. After your team is out you spectate your teammates first.
@@ -697,28 +703,32 @@ There are eight colours. Three are available from the start, and the rest unlock
 Players and bots share one detailed cartoon model, drawn in `characterModels.js`, dressed as one of twelve characters (`characters.js`):
 
 - **Scout:** a long scarf whose two tails stream out behind while running, goggles pushed up on the head, a spiky tuft of hair and teal sneakers.
-- **Tank:** a steel helmet with a centre ridge and brim, wide armour plates on both shoulders, a back plate, dark gauntlets and boots.
-- **Medic:** a white cap with a red cross, a white coat collar and strap, light blue gloves and a white med bag at the hip.
-- **Engineer:** a wide-brimmed yellow hard hat with a head lamp, a tool belt, a big wrench at the hip and orange work gloves.
-- **Marksman:** a pointed hood, a short leafy cape that sways behind, a red-ringed scope eyepiece and dark green gloves.
-- **Brawler:** an orange mohawk, a tank top, a plaster on the cheek and big striped hand wraps.
-- **Ghost:** a deep rounded hood with a violet rim, a tattered cloak whose ragged hem drifts behind, and a pale stitched cloth mask over the lower face.
-- **Trapper:** a fur hat with fluffy trim and ear flaps, a twisted rope bandolier, a coil of rope on the back and a steel trap at the hip.
-- **Demolitionist:** red ear defenders on a headband, a grenade bandolier, soot smudges and a bundle of dynamite on the back with a sparking fuse.
-- **Survivor:** messy hair with a stained bandage tied round the head, its ends fluttering behind, a patched collar, a bedroll on the back and a canteen.
+- **Tank:** a steel helmet with a centre ridge and brim, huge slabs of armour on both shoulders, dark gauntlets and boots.
+- **Medic:** a white cap with a red cross, a white coat collar and strap, light blue gloves, a med bag at the hip and a big cross-shaped field pack.
+- **Engineer:** a wide-brimmed yellow hard hat with a head lamp, a tool belt, a huge wrench slung across the back and orange work gloves.
+- **Marksman:** a pointed hood, a leafy cape that narrows to one long point, a red-ringed scope eyepiece and dark green gloves.
+- **Brawler:** a tall spiky orange mohawk, boxing gloves slung over the shoulders, a tank top, a plaster on the cheek and big striped hand wraps.
+- **Ghost:** a deep rounded hood with a violet rim, a tattered cloak torn into long and short tatters, and a pale stitched cloth mask over the lower face.
+- **Trapper:** a fur hat with fluffy trim and ear flaps, a twisted rope bandolier, a long ringed tail, a coil of rope and a steel trap at the hip.
+- **Demolitionist:** big red ear defenders on a headband, a grenade bandolier, soot smudges and a bundle of dynamite on the back with a sparking fuse.
+- **Survivor:** messy hair with a stained bandage tied round the head, its ends fluttering behind, a patched collar, a wide bedroll across the back and a canteen.
 - **Jumper:** a leather aviator cap with ear flaps, a white stripe and a gold wing badge, a blue jumpsuit and wingsuit flaps that ripple while running.
-- **Commander:** a peaked officer's cap with a gold star, gold epaulettes, a red sash and a short red cape with gold trim.
+- **Commander:** a peaked officer's cap with a gold star, gold epaulettes, a red sash and a red swallowtail cape with gold trim.
 
 
-- **The body** is round with a thick ink outline, shaded from the top left with a highlight and a glint, plus a soft ground shadow and a pale rim so it stands out on every map.
-- **The face** looks where you aim. Eyes blink on their own rhythm, squeeze shut when hit, and get worried brows and a sweat drop under 35 health.
+- **Lighting** (`characterFx.js`): every part has a base, a shadow that leans purple and a highlight that leans warm yellow, with hard edges, lit from the map's sun. A thin bright rim on the sunny side is tinted by the map (`CHAR_RIM`: orange on the volcano, blue in the snow), and lava, blasts and lamps add their own coloured edge.
+- **Outlines** are heaviest around the outside of the figure and thinner inside it. Each character can be told apart as a solid black shape.
+- **Shadows:** a soft dark pool right under the feet, separate from the shadow the sun casts.
+- **The face** looks where you aim, eyes first. Eyes blink at random. Expressions: hurt, knocked down (dizzy), healing, low health, a grin after a kill, and laughing on the victory screen.
 - **The hands** hold every weapon properly: two hands on rifles, shotguns, SMGs and snipers, one hand on pistols and revolvers (the free hand swings as you walk), a raised pose and a sweeping swoosh for melee, and the string hand pulls back as a bow draws.
-- **Animations:** a bob and a squash with each step, a lean into your movement, recoil that kicks the gun and hands back, a reload where the gun tips up while the other hand swaps the magazine, a flinch with a white hit flash, a healing pose holding the item, and a raised grenade while aiming a throw.
+- **Animations:** a bob and a squash with each step, a lean into your movement, recoil that kicks the gun and hands back, a reload where the gun tips up while the other hand swaps the magazine, a flinch with a white hit flash, a healing pose holding the item, and gentle breathing when standing still.
+- **Springs:** the body squashes on landing, on hits and when setting off at a run, and stretches at speed. Hats, hair, backpacks, scarves and capes lag behind and swing. Melee swings wind up, overshoot and settle; grenades wind up while you hold them and the arm follows through. All the numbers are in `CHAR_FX`.
+- **Hit stop:** a hit of `CONFIG.bigHit` damage or more holds both characters still for a few frames. It is only a look: the match itself never pauses.
 - **Elimination:** the body pops with a flash, spins up with X eyes and dizzy stars while the hat flies off, then vanishes in a puff just as the loot box lands.
 - **Cosmetics** layer in order on every character: the character's back gear (scarf, cape), then any backpack, the held weapon, the body (in your skin colour), the outfit, the default headwear, the face, face gear, then any hat (which replaces the default headwear) set back on the head so the eyes always show, then shoulder and hip gear. Gliding riders show their skin, outfit and hat or headwear too.
 - **Bots look varied:** most get a random skin, and many get a random hat, backpack and glider, on top of the character their personality picked. Rushers still get angry brows and a grin, and Campers heavy-lidded eyes.
 
-Drawing all 31 characters on screen at once (every character model, with their gear, cosmetics and weapons) takes about 2 ms a frame in testing, well within the 60 FPS budget.
+The parts that don't change are drawn once and reused: one picture per body, and 18 facing directions for headwear, capes and shoulder gear, baked a little each frame during the drop. In testing a fight with 10 characters on screen costs about 2 ms a frame, and all 31 at once about 5.5 ms.
 
 ## Weapon merging
 
@@ -813,23 +823,33 @@ All settings are saved in `localStorage` (`zoneOut.settings`) as you change them
 | Effects volume | Guns, explosions, footsteps, impacts, pickups, ambience, wind and vehicles |
 | Music volume | The menu music |
 | UI volume | Button clicks and hovers, level-ups, coins and challenge chimes |
-| Graphics quality | **High** adds soft lighting, glows (muzzle flashes, lava, explosions, Mythic and Legendary loot), per-map colour grading, footprints in snow and sand, longer-lasting smoke and shell casings. **Low** turns those off for older computers. The vignette, tracers, sparks and all gameplay stay the same |
+| Graphics quality | **High** adds soft lighting, glows (muzzle flashes, lava, explosions, Mythic and Legendary loot), per-map colour grading, footprints in snow and sand, longer-lasting smoke and shell casings. **Low** turns those off and draws at standard resolution (not the extra-sharp resolution of high-DPI screens). **Auto** (the default) watches the frame rate: when the game averages under 45 frames a second it steps down (first to standard resolution, then no post effects, then fewer effects, then 80% and 65% resolution), and after about 8 seconds at 57 or more it tries one step back up. It remembers the level for next time, and Settings shows which one it is on. The vignette, tracers, sparks and all gameplay stay the same at every level. Weapon and item icons are drawn once and reused, which helps weak graphics chips most |
+| Effects | One switch each for **Detailed ground** (noise terrain with patches and small details), **Lighting** (a light layer that lamps, lava, windows, shots and explosions cut through), **Soft shadows** (one sun direction per map), **Moving water** (ripples, foam, shimmer), **Weather and fog**, and **Color and bloom** (WebGL colour grading, glow, vignette and a short colour split on a big hit; if WebGL is missing the plain canvas is used). They run at High. Low keeps only the ground. Hidden players never cast a shadow, and fog is drawn under everyone, so no effect hides or gives away a player |
 | Show FPS | Frame counter in the corner |
 
 ## Audio
 
-Every sound in the game is generated in code with the Web Audio API. There are no audio files to download, so the game still works straight from `file://`, and there are no third-party assets to credit.
+The main guns, explosions, punches, swings, most reloads, coins and ammo pickups are real recordings. Every other sound, and all the music, is generated in code with the Web Audio API. The recordings are packed into `js/recordedSounds.js`, so the game still works straight from `file://`.
 
-**Credits:** all sound effects, ambience and music are original, procedurally synthesised in `js/audio.js` for this game. No external sound packs or samples are used.
+**Credits:**
+
+- Gunshots: [The Free Firearm Sound Library](https://opengameart.org/content/the-free-firearm-sound-library), released under CC0 (free for any use, no credit required). Pistol: Walther PPQ. Revolver: Smith & Wesson 642. SMG: Carl Gustav M45. Assault rifle: AK-47. Burst rifle: AR-15. Shotgun: Winchester Model 12 and Mossberg 190, pitched down and layered. Double barrel: Mossberg 190. Sniper: a .50 cal style shot built from a Mosin Nagant and a Tikka T3, pitched down and layered with a deep boom from the combat pack below. Minigun: PPSh. Each shot was trimmed, levelled with a clean limiter and saved as MP3 in `assets/audio`.
+- Explosions: slowed-down shotgun and rifle shots from the library above, with a low boom from Kenney's [Sci-fi Sounds](https://kenney.nl/assets/sci-fi-sounds). Melee hits: Kenney's [Impact Sounds](https://kenney.nl/assets/impact-sounds), from the [150 Combat Sound Effects](https://opengameart.org/node/195932) collection by Untamed Pixels. CC0.
+- Melee swings, grenade bounce, coins and ammo pickup: [RPG Sound Pack](https://opengameart.org/content/rpg-sound-pack) by artisticdude. CC0.
+- Reloads: [Gun reload sounds](https://opengameart.org/content/gun-reload-sounds) by SpringySpringo and [Equipment Clicks III](https://opengameart.org/content/equipment-clicks-iii). CC0.
+- All other effects, ambience and music are original, procedurally synthesised in `js/audio.js` and `js/audioStudio.js` for this game.
+
+If a recording can't be decoded, the game uses its own coded version of that sound.
 
 How it works:
 
+- **Upgraded sounds.** `js/audioStudio.js` holds fuller versions of the main guns, explosions, reloads, melee, chests, pickups, shields, warnings, UI clicks, the victory sting and the menu theme. It adds real blast pulses, natural echoes, warm saturation and stereo music. Every upgraded sound keeps its older recipe from `js/audio.js` as a fallback; add a name to `CLASSIC_SOUNDS` to switch back to it.
 - **Layered synthesis.** Each sound is a recipe of layers (a filtered noise burst for the crack, a low pitched-down thump for weight, a short tone or ring for character and a noise tail for the room or echo) rendered once into an audio buffer with an `OfflineAudioContext` when audio first unlocks. Most sounds get several slightly different variants.
 - **Distinct guns.** Pistol, revolver, SMG, burst rifle, assault rifle, shotgun (with a pump), double barrel, sniper (with a bolt and a long echo), minigun (spin-up, firing loop and spin-down), bow and crossbow (string release), rocket launcher (launch whoosh plus a deep explosion) and each Mythic weapon all have their own sound. Mythic weapons add a shimmering layer. Every shot gets a small random change in pitch and volume, so rapid fire never sounds robotic.
 - **Reloads.** Each weapon type plays its own steps at the right moments of the reload: magazine out and in plus a slide or bolt, shells loaded one at a time and a pump, the double barrel breaking open and closing, the revolver cylinder, arrows being nocked, the crossbow crank and the rocket being loaded. An empty click plays when you're out of ammo, and switching weapons or to melee has its own sound.
 - **Spatial audio.** Other players' sounds get quieter with distance, pan left or right by where they are on screen and pass through a low-pass filter that closes as they get further away, so far-off fights sound muffled but can still be heard across the map. Explosions carry furthest.
 - **World sounds.** Footsteps change with the surface (grass, sand, snow, metal, wood, stone and shallow water). Bullet impacts sound different on wood, stone, metal, snow, plants and players. Also: explosions with a deep boom, chests by rarity, loot boxes, pickups by rarity (Legendary and Mythic play a special fanfare), healing and shield use, shield break, the storm warning and a storm drone while you're outside the zone, each flight vehicle, gliding wind, and UI clicks and hovers.
-- **Ambience and music.** Each map has a quiet looping background: wind and birdsong in the forest, gusting sand wind in the desert, wind and sleigh bells in the village, a machinery hum with clinks and bells in the workshop, rolling waves and birds on the island, a traffic hum with distant car horns in the city, a deep rumble with crackling, bubbling lava on the volcano, and candy chimes with sleigh bells in Gumdrop Gulch. The menu has a short looping tune.
+- **Ambience and music.** Each map has a quiet 24-second stereo background with no steady hiss or hum: soft gusts with a few birds in the forest, low wind in the desert, a far-off church bell in the village, muffled hammering in the workshop, slow waves on the island, cars passing a few streets away in the city, a low rumble with embers on the volcano, and a faint music box in Gumdrop Gulch. The `gain` of each one in `js/audioStudio.js` sets how loud it is. The menu has a 16-bar looping theme, and a tense track fades in when five or fewer players are left (`ENDGAME_MUSIC` in `js/audio.js`).
 - **Mixing.** One audio manager plays everything through a pool of reusable voices with per-sound limits (the oldest copy of a sound is replaced first), so lots of sounds at once never lag. Effects, music and UI each have their own bus and volume, followed by a compressor and a limiter on the master output to prevent clipping.
 
 ## How the code works
@@ -852,6 +872,7 @@ The scripts load in order from `index.html` and share globals. There are no modu
 | `weapons.js` | Weapon stats per rarity, firing (bursts, bow draw, projectiles), bullet travel, melee hits, grenades, smoke and bee clouds, and chain-reaction explosions |
 | `inventory.js` | Melee weapon, gun slots, throwable stack, ammo, heals, merging and choosing the best heal |
 | `player.js` | The `Character` class shared by the player and bots (smooth acceleration, wall sliding, animation state), and the player's controls |
+| `characterFx.js` | How characters are lit and how they move: cel shading, baked layers, rim light, contact shadow, springs, moods and hit stop (browser only) |
 | `characterModels.js` | Every character drawing: the shaded body, face and eyes, hands holding each weapon, walk, recoil, reload, hurt and heal poses, cosmetics layering, health and reload bars, the elimination animation and random bot looks |
 | `drop.js` | The flight vehicles (one per map), jumping, gliding, landing and the bots' spread-out landing plan |
 | `bot.js` | Bot AI: sensing, goal choice, steering around obstacles, aiming and shooting |
@@ -863,12 +884,14 @@ The scripts load in order from `index.html` and share globals. There are no modu
 | `mythics.js` | The Mythic weapons: the per-match limit, pickup announcements and map markers, the held aura, firing screen effects, every Mythic kill effect, and the Frost Nova, Gravity Gun wells, Meteor Marker beacons and meteors, Ricochet discs, attack drones and Shrink Ray |
 | `characters.js` | The twelve playable characters: trait lookups (`trait`, `maxHealthOf`, `maxShieldOf`...), Fair Traits, the premium abilities (`updateAbilities`), bot character picks, and each character's outfit and gear drawn in layers |
 | `squads.js` | Solo, Duos and Squads: teams, no friendly fire, knockdowns, bleeding out and revives, team wipes and placement, bot teammates (following, looting near you, reviving, callouts), pings, team rings and labels, the teammate panel and the downed screen |
+| `reboot.js` | Reboots in Duos and Squads: reboot cards, Reboot Stations (placement, recharge, shutting down with the storm), bringing players back, bots fetching cards and rebooting, and the station, card, map and HUD drawing |
 | `boss.js` | Boss Mode: the themed bosses, their brain, phases and six attacks, hits from bullets, explosions, melee and the railgun, the Mythic reward, and the boss's drawing, minimap marker, warning glow and health bar |
 | `matchEvents.js` | Match modifiers (including the Night lighting), mid-match events, kill streaks, match quests, the sound markers and their HUD pieces |
 | `game.js` | The `Game` class: loading, match setup, the delta-time main loop, spectating, damage, eliminations and saving stats and unlocks |
 | `netcode.js` | Online play: packs the server's match into small update messages and unpacks them in the browser (loaded by both) |
 | `dev.js` | The dev cheats and the password hashing, shared by single player and the server |
 | `devPanel.js` | The hidden dev controls dot, password box and panel (browser only) |
+| `graphics.js` | The graphics layer on top of the canvas: noise ground, sun shadows, light map, water, weather and fog, and the WebGL post pass, with one theme table per map (browser only). It only draws: it never changes the match or uses the map's random numbers |
 | `online.js` | Online play in the browser: the Multiplayer menu and lobby, the connection, prediction, interpolation, events and the dev panel |
 | `Host Zone Out.bat` | Double-click to host from your Windows PC with a public link (runs `server/host-windows.ps1`) |
 | `deploy/oracle-setup.sh` | Sets up or updates the server on an Oracle Cloud Ubuntu machine |

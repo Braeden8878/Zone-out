@@ -11,17 +11,23 @@
 // name ({$S: 'WEAPONS.rifle'}).
 
 const NET = {
-  protocol: 2,
+  protocol: 3,
   // Server updates per second. 20 keeps a whole match inside a free hosting plan's small CPU share.
   tickRate: 20,
-  // How far behind the newest update other players are drawn, so there are always two updates to
-  // blend between (plus a little slack for a late one).
-  interpDelay: 0.12,
+  // How far behind the server other players are drawn, so there is nearly always a newer update to
+  // blend towards. Each browser picks its own value from this range by how unevenly its updates
+  // arrive (see pickDelay in online.js).
+  minDelay: 0.09,
+  maxDelay: 0.35,
   // Effects and positional sounds further than this from a player's view are not sent to them.
   eventRange: 2200,
   soundRange: 4200,
   // Bigger mistakes than this in the predicted position snap instead of sliding.
   snapDistance: 220,
+  // Bots further than this from every player (and every camera) are simulated and sent less often.
+  nearRange: 1500,
+  // Seconds of a player's movement the server saves up while their connection stalls.
+  maxHeld: 1,
   defaultPort: 8080,
 };
 
@@ -33,11 +39,11 @@ const NET_SKIP_WORLD = new Set([
   'interactable', 'rotationClaims', 'itemBuckets', 'charBuckets', 'player', 'focus', 'navBudget', 'playerBuilding',
   'playerSite', 'reviveTarget', 'quests', 'streakShown', 'teamThreats', 'mythicCheck', 'spectateHint', 'ctx', 'nobody',
   'humans', 'humanTeams', 'net', 'server', 'feedback', 'shared', 'forceMode', 'forceBoss', 'forceModifier', 'canvas',
-  'ctx2d', 'lastThemeId', 'matchToken', 'fps', 'frameCount', 'fpsTimer', 'lastTime', 'dpr', 'width', 'height',
+  'ctx2d', 'lastThemeId', 'matchToken', 'fps', 'frameCount', 'fpsTimer', 'lastTime', 'lastFrameAt', 'dpr', 'width', 'height',
   'showBigMap', 'difficulty', 'noises', 'modifierAnnounced', 'endgameAnnounced', 'online', 'dev', 'devFlags',
   'updateFocus', 'createCharacters', 'checkMatchEnd', 'toast', 'showBanner', 'trackProgress', 'trackChest',
   'flushDamage', 'aiBudget', 'time', 'ended', 'endTimer', 'winnerTeam', 'withCtx', 'say', 'sayTo', 'updateFocus',
-  'announceLocation', 'abilityLog', 'trapperLogged',
+  'announceLocation', 'abilityLog', 'trapperLogged', 'rebootTarget', 'botStuckEvents',
 ]);
 
 // Fields of objects in a collection that are never sent: bot brains, and bookkeeping the
@@ -48,7 +54,7 @@ const NET_SKIP_FIELDS = {
     'swingHitDone', 'kbx', 'kby', 'fireCooldown', 'switchTimer', 'slotChangeTime', 'triggerHeld', 'netId', 'net',
     'input', 'humanId', 'aimDist', 'lastNoise', 'ability', 'lastCombat', 'lastFire',
     // Dev cheats are nobody else's business, and the browser keeps its own hotbar animation.
-    'devGod', 'devAmmo', 'devSpeed', 'netSlot', 'slotChangeTime']),
+    'devGod', 'devAmmo', 'devSpeed', 'netSlot', 'slotChangeTime', 'netFar', 'netTurn', 'netMoved']),
   bullets: new Set(['hitSet']),
 };
 
@@ -70,17 +76,21 @@ const NET_SPAWN_ONLY = {
 // numbers and flags that change all the time) but only every `every`-th object in full. New and
 // removed objects always go out at once. `everyBot` is used instead of `every` for bots. With
 // `moving`, the hot fields are only checked while the object moves (and once more as it stops).
+// With `check`, the whole collection is only looked at every that many updates.
 const NET_ROTA = {
   characters: {
     every: 2,
-    everyBot: 6,
+    everyBot: 8,
+    everyFar: 24,
     hot: ['x', 'y', 'aim', 'health', 'shield', 'alive', 'recoil', 'squash', 'altitude', 'dropState',
       'diving', 'charge', 'charging', 'spin', 'spinAngle', 'swingTime', 'reloadTimer', 'aimingThrow', 'lastHurt', 'kills'],
   },
   items: { every: 40, hot: ['x', 'y'], moving: true },
-  chests: { every: 30, hot: ['opened'] },
+  chests: { every: 30, hot: ['opened'], check: 3 },
+  // Bullets fly themselves in the browser; only a bounce changes their course.
+  bullets: { every: 10, hot: ['vx', 'vy'] },
   // Broken walls and opened doors only change through these fields.
-  mapChanges: { every: 30, hot: ['hp', 'dead', 'hit', 'open'] },
+  mapChanges: { every: 30, hot: ['hp', 'dead', 'hit', 'open'], check: 2 },
 };
 
 // World fields (not collections) checked only every so many updates. Anything else: every update.
@@ -136,6 +146,8 @@ function netRound(v) {
 
 // ---- Packing (server) ----
 
+const BOSS_REF = ['boss', 0];
+
 class NetEncoder {
   constructor(world) {
     this.world = world;
@@ -147,7 +159,7 @@ class NetEncoder {
     // Per collection: the last order sent, and per object id the last value sent for each field.
     this.sent = new Map();
     this.globals = new Map();
-    this.refs = new Map();
+    this.members = new Map();
     this.tick = 0;
   }
 
@@ -161,30 +173,46 @@ class NetEncoder {
     return id;
   }
 
+  // The world's own field names hardly ever change, so they're only listed again now and then.
+  keys() {
+    if (!this.worldKeys || this.tick % 20 === 0) this.worldKeys = Object.keys(this.world).filter(key => !NET_SKIP_WORLD.has(key));
+    return this.worldKeys;
+  }
+
   collections() {
     const out = [];
-    for (const key of Object.keys(this.world)) {
-      if (NET_SKIP_WORLD.has(key)) continue;
+    for (const key of this.keys()) {
       const v = this.world[key];
       if (Array.isArray(v) && (v.length === 0 || (v[0] && typeof v[0] === 'object' && !Array.isArray(v[0])))) out.push(key);
     }
     return out;
   }
 
-  buildRefs(collections) {
-    this.refs.clear();
-    for (const name of NET_REF_COLLECTIONS) {
-      if (!collections.includes(name)) continue;
-      for (const obj of this.world[name]) {
-        let ref = obj[this.refKey];
-        if (!ref || ref[0] !== name) {
-          ref = [name, this.id(obj)];
-          Object.defineProperty(obj, this.refKey, { value: ref, writable: true });
-        }
-        this.refs.set(obj, ref);
+  // Notices which collections gained, lost or reordered objects, and marks the ones that can be
+  // referred to. Most updates change almost nothing, so this only compares.
+  checkMembers(collections) {
+    for (const name of collections) {
+      const list = this.world[name];
+      let m = this.members.get(name);
+      if (!m) {
+        m = { list: [], ids: [], version: 0 };
+        this.members.set(name, m);
       }
+      let same = m.list.length === list.length;
+      for (let i = 0; same && i < list.length; i++) same = m.list[i] === list[i];
+      if (same) continue;
+      if (NET_REF_COLLECTIONS.includes(name)) {
+        const now = new Set(list);
+        for (const obj of m.list) if (!now.has(obj)) obj[this.refKey] = null;
+        for (const obj of list) {
+          if (obj[this.refKey]) continue;
+          Object.defineProperty(obj, this.refKey, { value: [name, this.id(obj)], writable: true, configurable: true });
+        }
+      }
+      m.list = list.slice();
+      m.ids = list.map(obj => this.id(obj));
+      m.version++;
     }
-    if (this.world.boss) this.refs.set(this.world.boss, ['boss', 0]);
   }
 
   // Turns any value into plain JSON. `top` is the object being packed itself, which is never
@@ -196,7 +224,7 @@ class NetEncoder {
     if (type === 'string' || type === 'boolean') return v;
     if (type !== 'object' || depth > 7) return undefined;
     if (v !== top) {
-      const ref = this.refs.get(v);
+      const ref = v === this.world.boss ? BOSS_REF : v[this.refKey];
       if (ref) return { $r: ref };
       const path = netStatics().byObject.get(v);
       if (path) return { $S: path };
@@ -245,22 +273,18 @@ class NetEncoder {
   encode(full = false) {
     if (!full) this.tick++;
     const collections = this.collections();
-    this.buildRefs(collections);
+    this.checkMembers(collections);
     const msg = { c: {}, g: {} };
     for (const name of collections) {
       const list = this.world[name];
       let state = this.sent.get(name);
       if (!state) {
-        state = { ids: [], objects: new Map(), moving: new Set() };
+        state = { ids: [], objects: new Map(), moving: new Set(), version: -1 };
         this.sent.set(name, state);
       }
-      const ids = new Array(list.length);
-      let same = ids.length === state.ids.length;
-      for (let i = 0; i < list.length; i++) {
-        const id = this.id(list[i]);
-        ids[i] = id;
-        if (same && state.ids[i] !== id) same = false;
-      }
+      const { ids, version } = this.members.get(name);
+      const same = state.version === version;
+      if (!full && same && (!list.length || (NET_ROTA[name] && this.tick % (NET_ROTA[name].check || 1)))) continue;
       const part = {};
       if (full) part.o = ids;
       else if (!same) {
@@ -284,11 +308,13 @@ class NetEncoder {
       const seen = sameOrder ? state.objects : new Map();
       for (let i = 0; i < list.length; i++) {
         const id = ids[i];
-        const last = state.objects.get(id);
-        // Not this object's turn: just its hot fields.
         const obj = list[i];
-        const every = rota && (rota.everyBot && obj.humanId === undefined ? rota.everyBot : rota.every);
-        if (!full && last && rota && (id + this.tick) % every !== 0) {
+        // Items lying still, when it isn't their turn: nothing to look at.
+        if (sameOrder && rota && rota.moving && !obj.vx && !obj.vy && (id + this.tick) % rota.every !== 0 && !state.moving.has(id)) continue;
+        const last = state.objects.get(id);
+        // Not this object's turn: just its hot fields (less often for bots nobody is near).
+        const every = rota && (rota.everyBot && obj.humanId === undefined ? (obj.netFar ? rota.everyFar : rota.everyBot) : rota.every);
+        if (!full && last && rota && (id + Math.floor(this.tick / (rota.check || 1))) % every !== 0) {
           if (rota.moving) {
             const moving = !!(obj.vx || obj.vy);
             const was = state.moving.has(id);
@@ -298,6 +324,11 @@ class NetEncoder {
             }
             if (moving) state.moving.add(id);
             else state.moving.delete(id);
+          }
+          // A bot nobody is near, between its turns (see world.js).
+          if (obj.netFar && !obj.netMoved) {
+            if (!sameOrder) seen.set(id, last);
+            continue;
           }
           let changed = null;
           const hot = rota.hot;
@@ -312,6 +343,7 @@ class NetEncoder {
               last[key] = v;
             }
           }
+          if (obj.netMoved) obj.netMoved = false;
           if (changed) (part.u || (part.u = {}))[id] = changed;
           if (!sameOrder) seen.set(id, last);
           continue;
@@ -339,12 +371,13 @@ class NetEncoder {
       }
       if (!full) {
         state.ids = ids;
+        state.version = version;
         state.objects = seen;
       }
       if (part.o || part.r || part.a || part.n || part.u) msg.c[name] = part;
     }
-    for (const key of Object.keys(this.world)) {
-      if (NET_SKIP_WORLD.has(key) || collections.includes(key)) continue;
+    for (const key of this.keys()) {
+      if (collections.includes(key)) continue;
       const v = this.world[key];
       if (typeof v === 'function') continue;
       if (!full && this.globals.has(key) && this.tick % (NET_GLOBAL_EVERY[key] || 1) !== 0) continue;

@@ -1,5 +1,5 @@
-// The audio manager. Every sound is made with Web Audio synthesis, so there are no files to
-// load and the game still works from file://. Each sound is built from layers (a noise burst,
+// The audio manager. The main guns are real recordings (recordedSounds.js); everything else is
+// made with Web Audio synthesis, so the game still works from file://. Each made sound is built from layers (a noise burst,
 // a low thump, a filtered tail, metal rings and clicks) and rendered once into a buffer with an
 // OfflineAudioContext, usually in a few variations. Playing a sound is then just a buffer through
 // a pooled voice strip (gain, stereo pan and a low-pass filter for distance), so dozens of sounds
@@ -7,6 +7,8 @@
 // compressor on the master output.
 
 const AUDIO_RATE = 44100;
+// How much louder the finished mix is made, just before the limiter that stops it distorting.
+const MIX_BOOST = 2;
 
 // ---- Small DSP helpers used while rendering ----
 
@@ -35,7 +37,7 @@ function fillNoise(data, color) {
 function driveCurve(amount) {
   const n = 1024;
   const curve = new Float32Array(n);
-  const k = amount * 40;
+  const k = amount * 9;
   for (let i = 0; i < n; i++) {
     const x = (i / (n - 1)) * 2 - 1;
     curve[i] = ((1 + k) * x) / (1 + k * Math.abs(x));
@@ -66,6 +68,7 @@ class Synth {
     if (opts.drive) {
       const shaper = ctx.createWaveShaper();
       shaper.curve = driveCurve(opts.drive);
+      shaper.oversample = '4x';
       end.connect(shaper);
       end = shaper;
     }
@@ -922,13 +925,13 @@ defSound('xpTick', { bus: 'ui', dur: 0.06, gain: 0.18, max: 2, pitchVar: 0.04 },
 
 // ---- Loops: ambience, storm, wind, vehicles, minigun and music ----
 
-const LOOP = { loop: true, lazy: true, gain: 1, rate: 22050, fade: 1 };
+const LOOP = { loop: true, lazy: true, gain: 1, fade: 1 };
 
-defSound('loop_wind', { ...LOOP, dur: 4, rate: 32000 }, s => {
+defSound('loop_wind', { ...LOOP, dur: 4 }, s => {
   s.bed({ dur: 5, peak: 0.6, type: 'bandpass', f: 900, q: 0.6, color: 'pink', lfoRate: 0.5, lfoDepth: 0.3 });
   s.bed({ dur: 5, peak: 0.25, type: 'highpass', f: 3000, color: 'white', lfoRate: 0.75, lfoDepth: 0.5 });
 });
-defSound('loop_storm', { ...LOOP, dur: 6, rate: 32000 }, s => {
+defSound('loop_storm', { ...LOOP, dur: 6 }, s => {
   s.bed({ dur: 7, peak: 0.7, type: 'lowpass', f: 220, color: 'brown', lfoRate: 1 / 3, lfoDepth: 0.4 });
   s.bed({ dur: 7, peak: 0.3, type: 'bandpass', f: 700, q: 0.8, lfoRate: 0.5, lfoDepth: 0.6, sweepRate: 1 / 6, sweepDepth: 300 });
   s.crackle({ dur: 7, density: 18, peak: 0.35, type: 'highpass', f: 2500, decayMs: 3 });
@@ -947,23 +950,23 @@ defSound('loop_drone', { ...LOOP, dur: 3 }, s => {
   s.tone({ dur: 4, f0: 78.5, wave: 'triangle', peak: 0.12, attack: 0.01 });
   s.bed({ dur: 4, peak: 0.2, type: 'highpass', f: 2500, color: 'white', lfoRate: 1 / 3, lfoDepth: 0.5 });
 });
-defSound('loop_bells', { ...LOOP, dur: 2, rate: 32000 }, s => {
+defSound('loop_bells', { ...LOOP, dur: 2 }, s => {
   s.bed({ dur: 3, peak: 0.25, type: 'bandpass', f: 800, q: 0.6, lfoRate: 0.5, lfoDepth: 0.3 });
   for (let i = 0; i < 6; i++) s.jingle(i * 0.5, 0.1);
 });
-defSound('loop_train', { ...LOOP, dur: 2, rate: 32000 }, s => {
+defSound('loop_train', { ...LOOP, dur: 2 }, s => {
   for (let i = 0; i < 12; i++) s.noise({ t: i * 0.25, dur: 0.18, peak: 0.45, type: 'lowpass', f0: 900, f1: 200, color: 'pink' });
   s.tone({ dur: 3, f0: 60, wave: 'sawtooth', peak: 0.12, attack: 0.01, lp: 250 });
   for (let i = 0; i < 4; i++) s.jingle(i * 1 + 0.1, 0.06);
 });
-defSound('loop_minigun', { ...LOOP, dur: 1, rate: 32000 }, s => {
+defSound('loop_minigun', { ...LOOP, dur: 1 }, s => {
   s.tone({ dur: 2, f0: 160, wave: 'sawtooth', peak: 0.25, attack: 0.01, lp: 1500 });
   s.tone({ dur: 2, f0: 320, wave: 'square', peak: 0.05, attack: 0.01, lp: 2200 });
   s.bed({ dur: 2, peak: 0.3, type: 'bandpass', f: 1200, q: 2, color: 'white', lfoRate: 16, lfoDepth: 0.5 });
 });
 
 // Map ambience, about twelve seconds each.
-const AMB = { ...LOOP, dur: 12 };
+const AMB = { ...LOOP, dur: 12, gain: 0.5 };
 function birdChirp(s, t) {
   const base = 2600 + Math.random() * 1400;
   const n = 2 + Math.floor(Math.random() * 3);
@@ -1016,7 +1019,7 @@ defSound('amb_gingerbread', AMB, s => {
 });
 
 // Upbeat menu loop: eight bars of bass, chords, a pentatonic tune and light drums.
-defSound('music_menu', { ...LOOP, bus: 'music', dur: 8 * 4 * (60 / 112), rate: 32000, fade: 0.6 }, s => {
+defSound('music_menu', { ...LOOP, bus: 'music', dur: 8 * 4 * (60 / 112), fade: 0.6 }, s => {
   const beat = 60 / 112;
   const bar = beat * 4;
   const chords = [[60, 64, 67], [57, 60, 64], [53, 57, 60], [55, 59, 62]];
@@ -1069,6 +1072,8 @@ const RELOAD_CUES = {
   default: [[0.2, 'magOut'], [0.7, 'magIn']],
 };
 
+const AFTER_SHOT = { shotgun: ['pump', 0.45], sniper: ['bolt', 0.9] };
+
 const VEHICLE_LOOPS = { bus: 'loop_engine', seaplane: 'loop_engine', helicopter: 'loop_rotor', balloon: 'loop_drone', airship: 'loop_drone', sleigh: 'loop_bells', gingerTrain: 'loop_train' };
 
 // ---- The manager ----
@@ -1079,6 +1084,8 @@ const Sound = {
   buses: {},
   volumes: { master: 0.7, sfx: 1, music: 0.6, ui: 0.8 },
   buffers: {},
+  // Loudness of the sounds that are playing from recordings.
+  recorded: {},
   rendering: new Set(),
   queue: [],
   voices: [],
@@ -1113,7 +1120,12 @@ const Sound = {
       limiter.ratio.value = 20;
       limiter.attack.value = 0.001;
       limiter.release.value = 0.08;
-      this.master.connect(comp).connect(limiter).connect(ctx.destination);
+      this.boost = ctx.createGain();
+      this.boost.gain.value = MIX_BOOST;
+      // A hair of headroom for spikes too quick for the limiter.
+      this.output = ctx.createGain();
+      this.output.gain.value = 0.9;
+      this.master.connect(comp).connect(this.boost).connect(limiter).connect(this.output).connect(ctx.destination);
       for (const bus of ['sfx', 'music', 'ui']) {
         const g = ctx.createGain();
         g.gain.value = this.volumes[bus];
@@ -1145,7 +1157,9 @@ const Sound = {
   request(name) {
     if (this.buffers[name] || this.rendering.has(name) || !SOUND_DEFS[name]) return;
     this.rendering.add(name);
-    this.queue.push(name);
+    // Loops are asked for when they're needed now, so they jump the queue.
+    if (SOUND_DEFS[name].lazy) this.queue.unshift(name);
+    else this.queue.push(name);
     this.pump();
   },
 
@@ -1165,45 +1179,131 @@ const Sound = {
   },
   active: 0,
 
-  async renderAll(def) {
-    const out = [];
-    for (let v = 0; v < def.variants; v++) out.push(await this.render(def, v));
+  // Turns a recorded sound's clips into buffers, or returns null if there are none to use.
+  async decodeRecorded(name) {
+    const pack = typeof RECORDED_SOUNDS !== 'undefined' && RECORDED_SOUNDS[name];
+    if (!pack || CLASSIC_SOUNDS.includes(name)) return null;
+    try {
+      const out = [];
+      for (const clip of pack.clips) {
+        const bytes = Uint8Array.from(atob(clip), c => c.charCodeAt(0));
+        out.push(this.trimClip(await this.ctx.decodeAudioData(bytes.buffer)));
+      }
+      this.recorded[name] = pack.gain;
+      return out;
+    } catch (err) {
+      return null;
+    }
+  },
+
+  // MP3s start with a sliver of silence, which would make every shot feel late.
+  trimClip(buf) {
+    const from = buf.getChannelData(0);
+    let start = 0;
+    while (start < from.length && Math.abs(from[start]) < 0.02) start++;
+    if (start === from.length) throw new Error('empty clip');
+    start = Math.max(0, start - 24);
+    const out = this.ctx.createBuffer(1, from.length - start, buf.sampleRate);
+    const d = out.getChannelData(0);
+    d.set(from.subarray(start));
+    const end = Math.min(d.length, 700);
+    for (let i = 0; i < end; i++) d[d.length - 1 - i] *= i / end;
     return out;
+  },
+
+  async renderAll(def) {
+    const clips = await this.decodeRecorded(def.name);
+    if (clips) return clips;
+    try {
+      const out = [];
+      for (let v = 0; v < def.variants; v++) out.push(await this.render(def, v));
+      return out;
+    } catch (err) {
+      // An upgraded sound that won't render falls back to its older recipe.
+      if (!def.classic) throw err;
+      return this.renderAll(def.classic);
+    }
   },
 
   async render(def, variant) {
     const OC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
-    const rate = def.rate || AUDIO_RATE;
+    // Made at the speakers' own rate. Browsers stretch anything else roughly, which sounds gritty.
+    const rate = Math.min(48000, this.ctx.sampleRate || AUDIO_RATE);
     const fade = def.loop ? def.fade : 0;
     const len = Math.ceil((def.dur + fade) * rate);
-    const ctx = new OC(1, len, rate);
-    const synth = new Synth(ctx, def);
-    def.render(synth, variant);
+    const ctx = new OC(def.stereo ? 2 : 1, len, rate);
+    const synth = def.studio ? new Studio(ctx, def) : new Synth(ctx, def);
+    if (def.slices) {
+      const src = ctx.createBufferSource();
+      src.buffer = await this.renderSlices(def, OC, len, rate);
+      src.connect(synth.out);
+      src.start(0);
+    } else def.render(synth, variant);
     let buf = await ctx.startRendering();
-    const data = buf.getChannelData(0);
+    if (def.loop) buf = this.makeLoop(buf, def.dur, fade, def.foldTail);
     // Normalise so each sound's `gain` sets its loudness.
     let peak = 0;
-    for (let i = 0; i < data.length; i++) peak = Math.max(peak, Math.abs(data[i]));
-    if (peak > 0) {
-      const k = 0.9 / peak;
-      for (let i = 0; i < data.length; i++) data[i] *= k;
+    for (let c = 0; c < buf.numberOfChannels; c++) {
+      const data = buf.getChannelData(c);
+      for (let i = 0; i < data.length; i++) peak = Math.max(peak, Math.abs(data[i]));
     }
-    if (def.loop) buf = this.makeLoop(buf, def.dur, fade);
+    if (!(peak > 0) || !isFinite(peak)) throw new Error(`${def.name} rendered silent`);
+    // `push` rounds off the tallest spikes so the rest of the sound can be louder.
+    const push = def.push || 0;
+    const k = push ? push / peak : 0.9 / peak;
+    const top = push ? 0.9 / Math.tanh(push) : 1;
+    for (let c = 0; c < buf.numberOfChannels; c++) {
+      const data = buf.getChannelData(c);
+      for (let i = 0; i < data.length; i++) data[i] = push ? Math.tanh(data[i] * k) * top : data[i] * k;
+      // A very short fade so nothing clicks when it's cut off at the end.
+      const end = def.studio && !def.loop ? Math.min(data.length, Math.floor(rate * 0.02)) : 0;
+      for (let i = 0; i < end; i++) data[data.length - 1 - i] *= i / end;
+    }
     return buf;
   },
 
-  // Folds the extra rendered tail back over the start with an equal-power crossfade.
-  makeLoop(buf, dur, fade) {
+  // Draws a song a slice at a time and adds the slices together. The song's room and warmth go on
+  // afterwards, over the whole mix.
+  async renderSlices(def, OC, len, rate) {
+    const mix = this.ctx.createBuffer(2, len, rate);
+    const step = def.dur / def.slices;
+    const draw = async i => {
+      const ctx = new OC(2, Math.ceil((step + def.ring) * rate), rate);
+      const synth = new Studio(ctx, { stereo: true });
+      synth.slice = [i * step, (i + 1) * step];
+      def.render(synth, 0);
+      const part = await ctx.startRendering();
+      const at = Math.round(i * step * rate);
+      for (let c = 0; c < 2; c++) {
+        const from = part.getChannelData(c);
+        const to = mix.getChannelData(c);
+        const n = Math.min(from.length, len - at);
+        for (let k = 0; k < n; k++) to[at + k] += from[k];
+      }
+    };
+    // Four at a time, so slow frames don't hold up the whole song.
+    for (let i = 0; i < def.slices; i += 4) {
+      await Promise.all([0, 1, 2, 3].filter(k => i + k < def.slices).map(k => draw(i + k)));
+    }
+    return mix;
+  },
+
+  // Folds the extra rendered tail back over the start. Ambience uses an equal-power crossfade.
+  // Music keeps its first beat at full strength and just adds the ringing tail (foldTail).
+  makeLoop(buf, dur, fade, foldTail) {
     const rate = buf.sampleRate;
     const len = Math.floor(dur * rate);
     const f = Math.min(Math.floor(fade * rate), buf.length - len);
-    const src = buf.getChannelData(0);
-    const out = this.ctx.createBuffer(1, len, rate);
-    const d = out.getChannelData(0);
-    d.set(src.subarray(0, len));
-    for (let i = 0; i < f; i++) {
-      const k = i / f;
-      d[i] = src[i] * Math.sin(k * Math.PI / 2) + src[len + i] * Math.cos(k * Math.PI / 2);
+    const out = this.ctx.createBuffer(buf.numberOfChannels, len, rate);
+    for (let c = 0; c < buf.numberOfChannels; c++) {
+      const src = buf.getChannelData(c);
+      const d = out.getChannelData(c);
+      d.set(src.subarray(0, len));
+      for (let i = 0; i < f; i++) {
+        const k = i / f;
+        if (foldTail) d[i] = src[i] + src[len + i] * Math.min(1, (1 - k) * 4);
+        else d[i] = src[i] * Math.sin(k * Math.PI / 2) + src[len + i] * Math.cos(k * Math.PI / 2);
+      }
     }
     return out;
   },
@@ -1277,7 +1377,7 @@ const Sound = {
       this.request(name);
       return;
     }
-    let gain = def.gain * (opts.gain || 1);
+    let gain = (this.recorded[name] || def.gain) * (opts.gain || 1);
     let cutoff = 20000;
     let pan = 0;
     if (def.bus === 'sfx') gain *= this.worldGain;
@@ -1322,6 +1422,9 @@ const Sound = {
   // Gunshots: the gun's own sound, plus a magical layer for Mythic weapons.
   gun(item, x, y) {
     this.play(item.weaponId, x, y);
+    // The coded shotgun and sniper include working the action; the recordings are just the shot.
+    const action = this.recorded[item.weaponId] && AFTER_SHOT[item.weaponId];
+    if (action) this.play(action[0], x, y, { delay: action[1], gain: 0.8 });
     if (isMythicItem(item)) this.play('mythicLayer', x, y);
   },
 
@@ -1370,7 +1473,8 @@ const Sound = {
     filter.type = 'lowpass';
     filter.frequency.value = 20000;
     src.connect(filter).connect(gain).connect(this.buses[bus]);
-    src.start(ctx.currentTime, Math.random() * bufs[0].duration);
+    // Music starts from its first beat; ambience can start anywhere.
+    src.start(ctx.currentTime, bus === 'music' ? 0 : Math.random() * bufs[0].duration);
     const entry = { name, src, gain, filter, target: 0, rate: 1, cutoff: 20000 };
     this.loops[id] = entry;
     return entry;
@@ -1415,16 +1519,29 @@ const Sound = {
 // Keeps the loops in step with the game every frame: map ambience, menu music, the storm when
 // you're outside the zone, wind while gliding (louder when diving), the drop vehicle and the
 // minigun's spin.
+// The endgame track plays once this many players (or fewer) are left.
+const ENDGAME_MUSIC = 5;
+
 const AudioDirector = {
+  endedAt: 0,
+
   update(game) {
     if (!Sound.ctx) return;
     const menuish = game.demo || game.state === 'loading' || game.state === 'ended';
     Sound.worldGain = game.demo ? 0.3 : 1;
-    Sound.setLoop('music', 'music_menu', menuish ? 0.55 : 0, { smooth: 0.6 }, 'music');
     const paused = game.state === 'paused';
+    // Leave room for the victory or defeat sting before the menu theme comes back.
+    if (game.state !== 'ended') this.endedAt = 0;
+    else if (!this.endedAt) this.endedAt = Sound.ctx.currentTime;
+    const sting = this.endedAt && Sound.ctx.currentTime - this.endedAt < 3;
+    // The tense track comes in for the last few players. It is rendered a little early.
+    const alive = !menuish && game.player && !game.player.dropState && game.characters.length > ENDGAME_MUSIC ? game.aliveCount() : Infinity;
+    if (alive <= ENDGAME_MUSIC + 4) Sound.request('music_endgame');
+    if (alive <= ENDGAME_MUSIC) Sound.setLoop('music', 'music_endgame', paused ? 0.15 : 0.38, { smooth: 1.4 }, 'music');
+    else Sound.setLoop('music', 'music_menu', menuish && !sting ? 0.45 : 0, { smooth: 0.6 }, 'music');
     const theme = game.theme;
     const ambName = theme ? `amb_${game.map.themeId || theme.id}` : null;
-    if (ambName && SOUND_DEFS[ambName]) Sound.setLoop('ambience', ambName, (game.demo ? 0.25 : 0.5) * (paused ? 0.4 : 1), { smooth: 0.8 });
+    if (ambName && SOUND_DEFS[ambName]) Sound.setLoop('ambience', ambName, SOUND_DEFS[ambName].gain * (game.demo ? 0.5 : 1) * (paused ? 0.4 : 1), { smooth: 0.8 });
     const f = game.focus;
     const live = !game.demo && !paused && game.state !== 'ended' && f && f.alive;
     const outside = live && f.isGrounded() && game.zone && !game.zone.isInside(f.x, f.y);

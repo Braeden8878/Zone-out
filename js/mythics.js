@@ -552,7 +552,7 @@ function bounceDisc(world, b, ob, x, y) {
 function drawDisc(ctx, b, time) {
   ctx.save();
   ctx.translate(b.x, b.y);
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.2)';
+  ctx.fillStyle = plainShadow(0.2);
   ctx.beginPath();
   ctx.ellipse(3, 10, 13, 6, 0, 0, TAU);
   ctx.fill();
@@ -649,7 +649,7 @@ function drawDrones(ctx, world, view) {
   for (const d of world.drones) {
     if (d.x < view.x0 - 60 || d.x > view.x1 + 60 || d.y < view.y0 - 60 || d.y > view.y1 + 60) continue;
     const bob = Math.sin(world.time * 6 + d.phase) * 3;
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
+    ctx.fillStyle = plainShadow(0.22);
     ctx.beginPath();
     ctx.ellipse(d.x, d.y + 34, 18, 7, 0, 0, TAU);
     ctx.fill();

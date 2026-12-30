@@ -500,7 +500,7 @@ function drawGliders(ctx, world, view) {
 
 function drawGlider(ctx, ch, time) {
   const alt = ch.altitude;
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.2)';
+  ctx.fillStyle = plainShadow(0.2);
   ctx.beginPath();
   ctx.ellipse(ch.x, ch.y, 22 * (1 - alt * 0.4), 11 * (1 - alt * 0.4), 0, 0, TAU);
   ctx.fill();
@@ -546,19 +546,23 @@ function drawGlider(ctx, ch, time) {
 function drawGliderRider(ctx, ch, time, eyeY) {
   // The hat peeks out over the top of the head, behind the body, so it never covers the eyes.
   // Without one, the character's own headwear (hair, helmet, hood, cap) shows instead.
-  const hat = ch.cosmetics && ch.cosmetics.hat;
-  if (hat && HAT_DRAW[hat]) {
-    ctx.save();
-    ctx.translate(0, -13);
-    ctx.scale(0.8, 0.8);
-    HAT_DRAW[hat](ctx, 18, Math.PI / 2, time);
-    ctx.restore();
-  }
-  drawCharacterBody(ctx, 18, ch.color, ch.pattern, time);
-  const gear = { character: ch.character, radius: 18, aim: Math.PI / 2, color: ch.color, blinkSeed: ch.blinkSeed || 0 };
-  drawCharacterGear(ctx, gear, 'outfit', time, false);
-  if (!hat || !HAT_DRAW[hat]) drawCharacterGear(ctx, gear, 'head', time, false);
-  drawCharacterGear(ctx, gear, 'side', time, false);
+  const hat = ch.cosmetics && HAT_DRAW[ch.cosmetics.hat] ? ch.cosmetics.hat : null;
+  useCharLight(ctx);
+  // Baked as one picture: 31 of these are in the air at once.
+  drawLayer(ctx, `glide:${ch.character}:${ch.color}:${ch.pattern}:${hat}`, 18, 0, 0, layerScale(ctx), t => {
+    t.lineScale = 1;
+    if (hat) {
+      t.save();
+      t.translate(0, -13);
+      t.scale(0.8, 0.8);
+      HAT_DRAW[hat](t, 18, Math.PI / 2, 0);
+      t.restore();
+    }
+    const gear = { character: ch.character, radius: 18, aim: Math.PI / 2, color: ch.color, blinkSeed: 0 };
+    drawCharacterBody(t, 18, ch.color, ch.pattern, 0, gear.aim, t2 => drawCharacterGear(t2, gear, 'outfit', 0, false));
+    if (!hat) drawCharacterGear(t, gear, 'head', 0, false);
+    drawCharacterGear(t, gear, 'side', 0, false);
+  }, 'both', 1);
   for (const s of [-1, 1]) {
     circlePath(ctx, s * 6, eyeY, 4);
     fillStroke(ctx, '#ffffff', 1.5);

@@ -3,20 +3,21 @@
 const statsCache = new Map();
 
 function getWeaponStats(weaponId, tier) {
-  const key = weaponId + tier;
-  if (!statsCache.has(key)) {
+  let tiers = statsCache.get(weaponId);
+  if (!tiers) statsCache.set(weaponId, (tiers = {}));
+  if (!tiers[tier]) {
     const base = WEAPONS[weaponId];
     // `exact` weapons keep their numbers at any rarity.
     const rarity = base.exact ? RARITIES[0] : RARITIES[tier];
-    statsCache.set(key, {
+    tiers[tier] = {
       ...base,
       damage: Math.round(base.damage * rarity.damage),
       reload: +(base.reload * rarity.reload).toFixed(2),
       // Ultimate specials keep their exact mag, so their charge counts stay as described.
       mag: base.ultimate || base.exact ? base.mag : Math.max(base.mag, Math.round(base.mag * rarity.mag)),
-    });
+    };
   }
-  return statsCache.get(key);
+  return tiers[tier];
 }
 
 // Rough "how good is this gun" number that bots use to compare weapons: the damage it can put
@@ -652,7 +653,7 @@ function updateGrenades(world, dt) {
 function drawGrenades(ctx, world, view) {
   for (const g of world.grenades) {
     if (g.x < view.x0 || g.x > view.x1 || g.y < view.y0 || g.y > view.y1) continue;
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
+    ctx.fillStyle = plainShadow(0.25);
     ctx.beginPath();
     ctx.ellipse(g.x, g.y + 4, 8, 4, 0, 0, TAU);
     ctx.fill();
@@ -891,7 +892,7 @@ function drawBullets(ctx, world, view) {
         drawRocketProjectile(ctx, b, angle, world.time);
         break;
       case 'snowball':
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.2)';
+        ctx.fillStyle = plainShadow(0.2);
         circlePath(ctx, b.x + 3, b.y + 8, 6);
         ctx.fill();
         circlePath(ctx, b.x, b.y, 8);
@@ -955,7 +956,7 @@ function drawTracer(ctx, b) {
 function drawArrow(ctx, b, angle) {
   const k = b.travelled / b.range;
   const lift = b.kind === 'arrow' ? Math.sin(k * Math.PI) * (12 + b.range * 0.02) : 4;
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
+  ctx.fillStyle = plainShadow(0.22);
   ctx.save();
   ctx.translate(b.x, b.y + 4);
   ctx.rotate(angle);

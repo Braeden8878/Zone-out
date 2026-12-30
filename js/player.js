@@ -200,6 +200,12 @@ class Character {
   // Each axis moves separately and the velocity is rebuilt from where the body actually
   // ended up, so running into a wall slides along it instead of sticking.
   move(world, dirX, dirY, dt) {
+    this.stride(world, dt, this.walk(world, dirX, dirY, dt));
+  }
+
+  // Just the movement. Online, your browser runs this again for every input the server hasn't
+  // answered yet, so it must depend on nothing but the character, its input and the map.
+  walk(world, dirX, dirY, dt) {
     const stats = this.heldStats();
     let multiplier = this.healing ? CONFIG.healMoveMultiplier : 1;
     if (world.time < this.slowUntil) multiplier *= 1 - WEAPONS.snowballLauncher.slow.amount;
@@ -232,6 +238,11 @@ class Character {
       this.vx = (this.x - startX) / dt - this.kbx;
       this.vy = (this.y - startY) / dt - this.kby;
     }
+    return wet;
+  }
+
+  // The walk cycle, footsteps and splashes that go with it.
+  stride(world, dt, wet) {
     const moving = Math.hypot(this.vx, this.vy);
     // Lean a little into the direction of travel.
     const leanTarget = clamp(this.vx / CONFIG.moveSpeed, -1, 1) * 0.12;
@@ -596,7 +607,7 @@ function updatePlayerControls(game, player, dt) {
   if (Input.wheel) player.cycleSlot(Input.wheel);
   if (Input.wasPressed('KeyR')) player.startReload();
   // Holding E next to a downed teammate revives them instead.
-  if (Input.wasPressed('KeyE') && !game.reviveTarget) interact(game, player);
+  if (Input.wasPressed('KeyE') && !game.reviveTarget && !game.rebootTarget) interact(game, player);
   if (Input.wasPressed('KeyB') && player.startEmote(player.cosmetics && player.cosmetics.emote, game.time)) Sound.play('emote');
   if (Input.wasPressed('KeyX')) dropCurrentWeapon(game, player);
   if (Input.wasPressed('KeyF')) {

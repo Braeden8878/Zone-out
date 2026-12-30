@@ -207,7 +207,7 @@ function updateGroundItems(world, dt) {
       gi.y = body.y;
     }
   }
-  world.itemBuckets.rebuild(world.items);
+  world.itemBuckets.refresh(world.items);
   // Ammo is picked up just by walking over it.
   const range = CONFIG.autoPickupRange;
   for (const ch of world.characters) {
@@ -412,7 +412,7 @@ function drawGroundItems(ctx, world, view, viewer) {
     }
     ctx.drawImage(glowSprite(color), gi.x - 38, gi.y - 38, 76, 76);
     const r = 22 * (0.6 + pop * 0.4);
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
+    ctx.fillStyle = plainShadow(0.22);
     ctx.beginPath();
     ctx.ellipse(gi.x + 2, gi.y + 6, r, r * 0.55, 0, 0, TAU);
     ctx.fill();
@@ -513,7 +513,7 @@ function drawTieredChest(ctx, chest) {
   const y = chest.y - 16;
   const body = { basic: '#a56a37', rare: '#8f9bab', epic: '#5b2a86' }[chest.tier];
   const band = { basic: '#ffc531', rare: '#3aa0ff', epic: '#ffc531' }[chest.tier];
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.2)';
+  ctx.fillStyle = plainShadow(0.2);
   ctx.fillRect(x + 4, y + 6, 44, 32);
   if (chest.opened) {
     roundRectPath(ctx, x, y, 44, 32, 5);
@@ -571,7 +571,7 @@ function drawPresent(ctx, chest) {
   const y = chest.y - s / 2;
   const wrap = { basic: chest.color, rare: '#c3ccd8', epic: '#ffc531' }[chest.tier];
   const ribbon = { basic: '#ffd23f', rare: '#3aa0ff', epic: '#9b3ff0' }[chest.tier];
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.2)';
+  ctx.fillStyle = plainShadow(0.2);
   ctx.fillRect(x + 4, y + 6, s, s);
   if (chest.opened) {
     ctx.beginPath();
@@ -611,7 +611,7 @@ function drawCandyJar(ctx, chest, time) {
   const x = chest.x;
   const y = chest.y;
   const lid = { basic: '#e94f6a', rare: '#3aa0ff', epic: '#ffc531' }[chest.tier];
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.2)';
+  ctx.fillStyle = plainShadow(0.2);
   ctx.beginPath();
   ctx.ellipse(x + 4, y + 18, 22, 8, 0, 0, TAU);
   ctx.fill();

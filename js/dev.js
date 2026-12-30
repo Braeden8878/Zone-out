@@ -294,6 +294,11 @@ function runDevCommand(world, ch, cmd) {
       devForEveryone(world, () => wakeBoss(world, spot));
       return true;
     }
+    case 'eliminateSelf':
+      if (!ch.alive) return false;
+      ch.devGod = false;
+      eliminate(world, ch, null, 'Storm');
+      return true;
     case 'killBots':
       // Every bot that isn't on your team. They go out like storm eliminations.
       for (const c of world.characters) {

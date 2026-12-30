@@ -2,17 +2,100 @@
 // playing a match the server runs.
 //
 // During an online match the browser doesn't run the game rules. It sends its keys and mouse to the
-// server about 60 times a second, and draws the world from the server's updates (see netcode.js):
-//   - your own character moves the moment you press a key (prediction), and is nudged back
-//     smoothly if the server disagrees;
-//   - everyone else is drawn a tenth of a second in the past, blended between two updates
-//     (interpolation), so they move smoothly even when updates arrive unevenly;
+// server about 30 times a second, and draws the world from the server's updates (see netcode.js):
+//   - your own character moves the moment you press a key (prediction). Each update says where the
+//     server has you after your last input it played; your browser redoes the inputs after that one
+//     from there, so the two only differ when something else moved you (a blast, a shove);
+//   - everyone else is drawn a moment in the past, blended between two updates (interpolation), so
+//     they move smoothly even when updates arrive unevenly. How far in the past follows your
+//     connection: a steady one gets less delay;
 //   - effects and sounds come from the server as events; hits, damage and pickups that are only
 //     about you come only to you.
 
 const ONLINE_SAVE = 'zoneOut.online';
 const ONLINE_TOKEN = 'zoneOut.onlineToken';
 const ONLINE_NAME = 'zoneOut.onlineName';
+
+// ---- Connection and speed readout (press N in an online match) ----
+// Everything a player needs to tell "my computer is slow" apart from "my connection is bad",
+// measured over the last few seconds on their own computer.
+const STATS_WINDOW = 5;
+
+class NetStats {
+  constructor() {
+    this.frames = [];   // { at, gap, update, draw } in ms
+    this.arrivals = []; // { at, bytes }
+    this.pings = [];    // { at, ms }
+    this.snaps = [];    // { at, size }
+    this.starved = [];  // { at, out } one per frame: true when others had no newer update to blend to
+  }
+
+  trim(list, now, secs = STATS_WINDOW) {
+    while (list.length && now - list[0].at > secs * 1000) list.shift();
+  }
+
+  frame(gap, update, draw) {
+    const at = performance.now();
+    this.frames.push({ at, gap, update, draw });
+    this.trim(this.frames, at);
+  }
+
+  arrival(bytes) {
+    const at = performance.now();
+    this.arrivals.push({ at, bytes });
+    this.trim(this.arrivals, at);
+  }
+
+  ping(ms) {
+    const at = performance.now();
+    this.pings.push({ at, ms });
+    this.trim(this.pings, at);
+  }
+
+  snap(size) {
+    const at = performance.now();
+    this.snaps.push({ at, size });
+    this.trim(this.snaps, at, 10);
+  }
+
+  starve(out) {
+    const at = performance.now();
+    this.starved.push({ at, out });
+    this.trim(this.starved, at);
+  }
+
+  summary(tickRate) {
+    const now = performance.now();
+    for (const l of [this.frames, this.arrivals, this.pings, this.starved]) this.trim(l, now);
+    this.trim(this.snaps, now, 10);
+    const avg = (list, f) => list.length ? list.reduce((a, x) => a + f(x), 0) / list.length : 0;
+    const secs = this.frames.length > 1 ? (now - this.frames[0].at) / 1000 : 0;
+    const fps = secs > 0 ? this.frames.length / secs : 0;
+    const slowest = this.frames.reduce((a, f) => Math.max(a, f.gap), 0);
+    // How unevenly updates arrive: the spread of the gaps between them, and long silences.
+    const gaps = [];
+    for (let i = 1; i < this.arrivals.length; i++) gaps.push(this.arrivals[i].at - this.arrivals[i - 1].at);
+    const expected = 1000 / (tickRate || NET.tickRate);
+    const meanGap = gaps.length ? gaps.reduce((a, g) => a + g, 0) / gaps.length : 0;
+    const uneven = gaps.length ? Math.sqrt(gaps.reduce((a, g) => a + (g - meanGap) ** 2, 0) / gaps.length) : 0;
+    const stalls = gaps.filter(g => g > Math.max(expected * 3, 100)).length;
+    const pingMs = this.pings.map(p => p.ms).sort((a, b) => a - b);
+    const pct = k => pingMs.length ? pingMs[Math.min(pingMs.length - 1, Math.floor(pingMs.length * k))] : 0;
+    const arrSecs = this.arrivals.length > 1 ? (now - this.arrivals[0].at) / 1000 : 0;
+    return {
+      fps, slowest,
+      update: avg(this.frames, f => f.update),
+      draw: avg(this.frames, f => f.draw),
+      updatesPerSec: arrSecs > 0 ? this.arrivals.length / arrSecs : 0,
+      expectedPerSec: 1000 / expected,
+      uneven, stalls,
+      ping: pct(0.5), pingLow: pct(0.1), pingHigh: pct(0.9),
+      starved: this.starved.length ? this.starved.filter(s => s.out).length / this.starved.length : 0,
+      snaps: this.snaps.length,
+      kbps: arrSecs > 0 ? this.arrivals.reduce((a, x) => a + x.bytes, 0) / arrSecs / 1000 : 0,
+    };
+  }
+}
 
 class OnlineClient {
   constructor(game) {
@@ -24,6 +107,8 @@ class OnlineClient {
     this.lobby = null;
     this.match = null;
     this.queue = [];
+    this.stats = new NetStats();
+    this.showStats = false;
     this.pendingOpen = null;
     this.autoRejoin = 0;
     this.saved = loadJson(ONLINE_SAVE, { name: '', server: '' });
@@ -87,6 +172,7 @@ class OnlineClient {
     };
     ws.onmessage = e => {
       this.lastMessageAt = performance.now();
+      if (this.match && typeof e.data === 'string' && e.data.startsWith('{"t":"s"')) this.stats.arrival(e.data.length);
       this.onMessage(e.data);
     };
     ws.onclose = () => {
@@ -160,9 +246,13 @@ class OnlineClient {
       case 'full':
       case 's':
         if (this.match) {
+          msg.arrived = performance.now() / 1000;
           this.queue.push(msg);
           this.measurePing(msg);
         }
+        break;
+      case 'sv':
+        if (this.match) this.match.server = msg;
         break;
       case 'end':
         this.onEnd(msg);
@@ -301,9 +391,22 @@ class OnlineClient {
         if (!inMatch) return false;
         game.finishMatch(false);
         return true;
+      case 'mp-end-match':
+        if (!inMatch || !this.canEndMatch()) return false;
+        this.send({ t: 'endMatch' });
+        game.toast('Ending the match...', '#ffd23f');
+        return true;
       default:
         return false;
     }
+  }
+
+  // The host may end the match early once every human player is out (bots can take ages).
+  canEndMatch() {
+    const m = this.match;
+    if (!m || !m.info || !m.info.host || m.end || this.game.state === 'ended') return false;
+    const humans = this.game.characters.filter(c => c.isPlayer);
+    return humans.length > 0 && humans.every(c => !c.alive);
   }
 
   leave() {
@@ -417,8 +520,9 @@ class OnlineClient {
     const sent = m.sentAt.get(msg.ack);
     m.pingAck = msg.ack;
     if (sent === undefined) return;
-    const rtt = performance.now() - sent;
+    const rtt = Math.max(1, performance.now() - sent - (msg.h || 0));
     m.ping = m.ping === null ? rtt : m.ping + (rtt - m.ping) * 0.1;
+    this.stats.ping(rtt);
   }
 
   // ---- Starting and leaving a match ----
@@ -432,15 +536,21 @@ class OnlineClient {
       same.info = info;
       same.waiting = true;
       same.pred = null;
+      same.sent = [];
+      same.late = [];
+      same.clock = null;
       this.decoder = new NetDecoder(game);
       this.setStatus('Connected');
       return;
     }
     this.match = {
-      info, ready: false, ended: false, seq: 0, hist: [], pred: null, smooth: { x: 0, y: 0 },
+      info, ready: false, ended: false, seq: 0, sent: [], acc: null, pred: null, smooth: { x: 0, y: 0 },
+      late: [], clock: null, delay: NET.minDelay + 0.03, server: null,
       offset: null, lastTime: 0, lastSent: 0, inv: '', box: '', prev: null, end: null,
       shots: [], shot: { cool: 0, pending: [], buffered: -9, item: null }, acked: 0, sentAt: new Map(), ping: null,
+      tickRate: info.tick || NET.tickRate,
     };
+    this.stats = new NetStats();
     this.afterMatch = false;
     game.matchToken++;
     game.clearTransientState();
@@ -545,7 +655,11 @@ class OnlineClient {
     const m = this.match;
     this.lastUpdate = performance.now();
     if (!m || !m.ready) return;
-    this.applyQueue();
+    if (this.queue.length) {
+      const before = m.clock === null ? null : this.sampleAll(m.clock);
+      this.applyQueue();
+      if (before && !m.waiting) this.keepSmooth(before);
+    }
     if (m.waiting) return;
     const now = performance.now() / 1000;
     // The server's clock, as best we can tell.
@@ -554,7 +668,9 @@ class OnlineClient {
     this.moveMe(dt);
     this.predictShot(dt);
     this.moveShots(dt);
-    this.interpolate(game.time - NET.interpDelay, dt);
+    this.runClock(dt);
+    this.interpolate(m.clock, dt);
+    this.stats.starve(m.lastTime < m.clock);
     this.animate(dt);
     for (const b of game.bullets) {
       b.x += b.vx * dt;
@@ -572,10 +688,12 @@ class OnlineClient {
     game.toasts = game.toasts.filter(t => game.time - t.time < 2.6);
     game.interactable = null;
     game.reviveTarget = null;
+    game.rebootTarget = null;
     const me = game.player;
     if (me.isGrounded()) {
       game.interactable = findInteractable(game, me);
       if (isTeamMode(game)) game.reviveTarget = nearbyDownedMate(game, me);
+      if (isTeamMode(game) && !game.reviveTarget) game.rebootTarget = rebootTargetFor(game, me);
       game.announceLocation();
       game.updateBuildingEntry();
     }
@@ -596,19 +714,7 @@ class OnlineClient {
     this.queue = [];
     for (const msg of msgs) {
       // Put the last real positions back, so updates that don't mention them leave them right.
-      for (const ch of game.characters) {
-        if (ch.netLast) {
-          ch.x = ch.netLast.x;
-          ch.y = ch.netLast.y;
-          ch.aim = ch.netLast.aim;
-        }
-      }
-      const boss = game.boss;
-      if (boss && boss.netLast) {
-        boss.x = boss.netLast.x;
-        boss.y = boss.netLast.y;
-        boss.aim = boss.netLast.aim;
-      }
+      for (const o of [game.player, ...this.others()]) if (o && o.netLast) Object.assign(o, o.netLast);
       if (msg.t === 'full') {
         this.decoder.apply(msg.d);
         m.lastTime = msg.time;
@@ -619,8 +725,9 @@ class OnlineClient {
         this.decoder.apply(msg.d);
         m.lastTime = msg.time;
       }
-      const now = performance.now() / 1000;
-      const offset = msg.time - now;
+      const offset = msg.time - msg.arrived;
+      m.late.push({ at: msg.arrived, offset, time: msg.time });
+      while (m.late.length > 2 && msg.arrived - m.late[0].at > 5) m.late.shift();
       m.offset = m.offset === null || Math.abs(offset - m.offset) > 1 ? offset : m.offset + (offset - m.offset) * 0.05;
       this.afterUpdate(msg);
     }
@@ -643,7 +750,7 @@ class OnlineClient {
       ch.netLast = { x: ch.x, y: ch.y, aim: ch.aim };
       const buf = ch.netBuf || (ch.netBuf = []);
       buf.push({ t: msg.time, x: ch.x, y: ch.y, aim: ch.aim });
-      while (buf.length > 12) buf.shift();
+      while (buf.length > 30) buf.shift();
       if (ch.prevX === undefined) {
         // Fields the server doesn't send: the browser keeps its own.
         ch.prevX = ch.x;
@@ -667,14 +774,23 @@ class OnlineClient {
       boss.netLast = { x: boss.x, y: boss.y, aim: boss.aim };
       const buf = boss.netBuf || (boss.netBuf = []);
       buf.push({ t: msg.time, x: boss.x, y: boss.y, aim: boss.aim });
-      while (buf.length > 12) buf.shift();
+      while (buf.length > 30) buf.shift();
     }
     this.applyMapChanges();
     const me = game.player;
     for (const k of game.killFeed) k.mine = !!me && (k.killer === me.name || k.victim === me.name);
     // Your own position: compare with what we predicted when we sent that input.
     if (msg.t === 's' && msg.ack) m.acked = msg.ack;
-    if (msg.t === 's' && me && m.pred) this.reconcile(msg.ack);
+    if (msg.t === 's' && me && m.pred && msg.me && msg.me.length) this.reconcile(msg.ack, msg.me);
+    for (const list of [game.flight ? [game.flight] : [], game.grenades]) {
+      for (const o of list) {
+        const buf = o.netBuf || (o.netBuf = []);
+        o.netLast = { x: o.x, y: o.y };
+        if (o.z !== undefined) o.netLast.z = o.z;
+        buf.push({ t: msg.time, ...o.netLast, aim: 0 });
+        while (buf.length > 30) buf.shift();
+      }
+    }
     if (msg.e) for (const e of msg.e) this.playEvent(e);
     if (msg.p) for (const e of msg.p) this.playEvent(e);
     this.deriveFeedback();
@@ -722,40 +838,90 @@ class OnlineClient {
 
   // ---- Input and your own movement ----
 
+  // Which way your keys point, and everything else held down: an input covers a stretch of time in
+  // which this didn't change.
+  heldKeys() {
+    const game = this.game;
+    const menuOpen = game.state !== 'playing';
+    const keys = menuOpen ? [...Input.keys].filter(k => /^Key[WASD]$/.test(k)) : [...Input.keys];
+    return { keys, menu: menuOpen, down: Input.mouseDown && !menuOpen, id: `${keys.join()}|${menuOpen}|${Input.mouseDown}` };
+  }
+
+  // Gathers frames up into about 30 inputs a second: enough for the server, and half the work and
+  // data of one per frame. Any change (a key, a click) goes out at once.
   sendInput(dt) {
+    const m = this.match;
+    const held = this.heldKeys();
+    m.flushed = false;
+    if (m.acc && m.acc.held.id !== held.id) this.flushInput();
+    // The server takes at most a tenth of a second per input, so a slow frame is sent in parts.
+    let left = Math.min(dt, 0.5);
+    let fresh = true;
+    do {
+      const acc = m.acc || (m.acc = { dt: 0, held, p: new Set(), mp: false, mm: false, w: 0 });
+      if (fresh) {
+        for (const k of Input.pressed) acc.p.add(k);
+        acc.mp = Input.mousePressed && !held.menu;
+        acc.mm = Input.middlePressed;
+        acc.w = Input.wheel;
+        fresh = false;
+      }
+      const part = Math.min(left, 0.1 - acc.dt);
+      acc.dt += part;
+      left -= part;
+      if (acc.dt >= 1 / 31 || acc.p.size || acc.mp || acc.mm || acc.w) this.flushInput();
+    } while (left > 0.0001);
+  }
+
+  flushInput() {
     const game = this.game;
     const m = this.match;
+    const acc = m.acc;
     const mouse = game.camera.screenToWorld(Input.mouseX, Input.mouseY);
     const cam = game.focus || game.player;
-    const menuOpen = game.state !== 'playing';
-    // Fast screens draw well over 60 frames a second: gather frames up into about 60 inputs a
-    // second, keeping every key press and click from the frames in between.
-    const acc = m.acc || (m.acc = { dt: 0, p: new Set(), mp: false, mm: false, w: 0 });
-    acc.dt += dt;
-    for (const k of Input.pressed) acc.p.add(k);
-    acc.mp = acc.mp || (Input.mousePressed && !menuOpen);
-    acc.mm = acc.mm || Input.middlePressed;
-    acc.w += Input.wheel;
-    m.flushed = false;
-    if (acc.dt < 1 / 64 && !acc.p.size && !acc.mp) return;
     m.flushed = true;
     m.acc = null;
     m.seq++;
     const msg = {
-      t: 'i', s: m.seq, dt: Math.round(Math.min(acc.dt, 0.25) * 10000) / 10000,
-      k: menuOpen ? [...Input.keys].filter(k => /^Key[WASD]$/.test(k)) : [...Input.keys],
+      t: 'i', s: m.seq, dt: Math.round(acc.dt * 10000) / 10000, k: acc.held.keys,
       p: [...acc.p], mx: Math.round(mouse.x), my: Math.round(mouse.y),
-      md: Input.mouseDown && !menuOpen, mp: acc.mp, mm: acc.mm, w: acc.w,
-      menu: menuOpen, v: [Math.round(cam.x), Math.round(cam.y)],
+      md: acc.held.down, mp: acc.mp, mm: acc.mm, w: acc.w,
+      menu: acc.held.menu, v: [Math.round(cam.x), Math.round(cam.y)],
     };
     if (game.devPanel.teleportArmed) {
       msg.md = false;
       msg.mp = false;
     }
     this.send(msg);
-    m.lastInput = msg;
+    // Kept until the server has played it, to redo on top of the server's answer.
+    m.sent.push({ s: m.seq, dt: msg.dt, k: msg.k });
+    if (m.sent.length > 120) m.sent.shift();
+    if (m.pred) this.stepMe(m.pred, msg.dt, msg.k);
     m.sentAt.set(m.seq, performance.now());
     if (m.sentAt.size > 300) m.sentAt.delete(m.sentAt.keys().next().value);
+  }
+
+  // Moves `at` (a position, speed and knockback) by one input, exactly as the server does it.
+  stepMe(at, dt, keys) {
+    const game = this.game;
+    const me = game.player;
+    let dx = 0;
+    let dy = 0;
+    if (keys.includes('KeyW')) dy -= 1;
+    if (keys.includes('KeyS')) dy += 1;
+    if (keys.includes('KeyA')) dx -= 1;
+    if (keys.includes('KeyD')) dx += 1;
+    const len = Math.hypot(dx, dy) || 1;
+    Object.assign(me, at);
+    const wet = me.walk(game, dx / len, dy / len, dt);
+    if (me.devSpeed && !me.downed) {
+      const body = { x: at.x + (me.x - at.x) * DEV.speedBoost, y: at.y + (me.y - at.y) * DEV.speedBoost };
+      resolveCollisions(game.map, body, me.radius);
+      me.x = clamp(body.x, 0, game.map.size);
+      me.y = clamp(body.y, 0, game.map.size);
+    }
+    for (const key of ['x', 'y', 'vx', 'vy', 'kbx', 'kby']) at[key] = me[key];
+    return wet;
   }
 
   // Your own character moves at once from your keys, the same way the server will move it.
@@ -765,78 +931,57 @@ class OnlineClient {
     const me = game.player;
     const predicting = me.alive && me.isGrounded() && !isFrozen(game, me);
     if (!predicting) {
+      // From here on you're drawn like everyone else, a moment behind: slide over to that.
+      const at = m.pred && m.clock !== null && this.sample(me.netBuf, m.clock);
+      if (at) me.netSlide = { x: me.prevX - at.x, y: me.prevY - at.y };
       m.pred = null;
-      m.hist = [];
       return;
     }
     if (!m.pred) {
-      m.pred = { x: me.netLast ? me.netLast.x : me.x, y: me.netLast ? me.netLast.y : me.y };
-      m.smooth = { x: 0, y: 0 };
-      m.hist = [];
+      const from = me.netLast || me;
+      m.pred = { x: from.x, y: from.y, vx: 0, vy: 0, kbx: 0, kby: 0 };
+      // Landing: go on from where you were drawn, not from where the server already has you.
+      const gap = { x: me.prevX - from.x, y: me.prevY - from.y };
+      m.smooth = Math.hypot(gap.x, gap.y) < NET.snapDistance ? gap : { x: 0, y: 0 };
     }
-    const keys = game.state === 'playing' || game.state === 'inventory' || game.state === 'looting' || game.state === 'paused' ? [...Input.keys] : [];
-    let dx = 0;
-    let dy = 0;
-    if (keys.includes('KeyW')) dy -= 1;
-    if (keys.includes('KeyS')) dy += 1;
-    if (keys.includes('KeyA')) dx -= 1;
-    if (keys.includes('KeyD')) dx += 1;
-    const len = Math.hypot(dx, dy) || 1;
-    me.x = m.pred.x;
-    me.y = m.pred.y;
-    const sx = me.x;
-    const sy = me.y;
-    me.kbx = me.kby = 0;
-    me.move(game, dx / len, dy / len, dt);
-    if (me.devSpeed && !me.downed) {
-      const body = { x: sx + (me.x - sx) * DEV.speedBoost, y: sy + (me.y - sy) * DEV.speedBoost };
-      resolveCollisions(game.map, body, me.radius);
-      me.x = clamp(body.x, 0, game.map.size);
-      me.y = clamp(body.y, 0, game.map.size);
-    }
-    m.pred.x = me.x;
-    m.pred.y = me.y;
-    // Tagged with the input this frame's movement goes out in.
-    const tag = m.flushed ? m.seq : m.seq + 1;
-    const last = m.hist[m.hist.length - 1];
-    if (last && last.s === tag) {
-      last.x = me.x;
-      last.y = me.y;
-    } else {
-      m.hist.push({ s: tag, x: me.x, y: me.y });
-    }
-    if (m.hist.length > 120) m.hist.shift();
-    // The small correction from the server fades in over a few frames.
+    // Where the inputs so far put you, plus the part of the next one that has already gone by.
+    const at = { ...m.pred };
+    let wet = false;
+    if (m.acc && m.acc.dt > 0) wet = this.stepMe(at, m.acc.dt, m.acc.held.keys);
+    Object.assign(me, at);
+    me.stride(game, dt, wet);
+    // Whatever the server changed fades in over a few frames.
     const fade = Math.exp(-dt * 12);
     m.smooth.x *= fade;
     m.smooth.y *= fade;
-    me.x = m.pred.x + m.smooth.x;
-    me.y = m.pred.y + m.smooth.y;
+    me.x += m.smooth.x;
+    me.y += m.smooth.y;
     me.prevX = me.x;
     me.prevY = me.y;
-    if (game.state === 'playing' || game.state === 'inventory' || game.state === 'looting') {
+    if (game.state === 'playing') {
       const mouse = game.camera.screenToWorld(Input.mouseX, Input.mouseY);
-      if (game.state === 'playing') me.aim = angleTo(me.x, me.y, mouse.x, mouse.y);
+      me.aim = angleTo(me.x, me.y, mouse.x, mouse.y);
     }
   }
 
-  reconcile(ack) {
+  // The server's answer: start from where it has you and redo the inputs it hasn't played yet.
+  reconcile(ack, [x, y, vx, vy, kbx, kby]) {
     const m = this.match;
     const me = this.game.player;
-    const at = m.hist.findIndex(h => h.s === ack);
-    if (at < 0) return;
-    const h = m.hist[at];
-    const ex = me.netLast.x - h.x;
-    const ey = me.netLast.y - h.y;
-    m.hist = m.hist.slice(at + 1);
-    if (Math.abs(ex) < 0.05 && Math.abs(ey) < 0.05) return;
-    for (const later of m.hist) {
-      later.x += ex;
-      later.y += ey;
-    }
-    m.pred.x += ex;
-    m.pred.y += ey;
-    if (Math.hypot(ex, ey) < NET.snapDistance) {
+    const drawn = { x: me.x, y: me.y };
+    const was = m.pred;
+    const at = { x, y, vx, vy, kbx, kby };
+    m.sent = m.sent.filter(i => i.s > ack);
+    for (const i of m.sent) this.stepMe(at, i.dt, i.k);
+    me.x = drawn.x;
+    me.y = drawn.y;
+    m.pred = at;
+    const ex = at.x - was.x;
+    const ey = at.y - was.y;
+    const off = Math.hypot(ex, ey);
+    // Big enough to notice: you were pulled back to where the server says you are.
+    if (off > 12) this.stats.snap(off);
+    if (off < NET.snapDistance) {
       m.smooth.x -= ex;
       m.smooth.y -= ey;
     } else {
@@ -844,42 +989,99 @@ class OnlineClient {
     }
   }
 
-  // Everyone else (and the boss): drawn a moment in the past, between two updates.
-  interpolate(t, dt) {
-    const game = this.game;
-    const me = game.player;
-    const place = (obj, buf) => {
-      if (!buf || !buf.length) return;
-      let a = buf[0];
-      let b = buf[buf.length - 1];
-      for (let i = buf.length - 1; i > 0; i--) {
-        if (buf[i - 1].t <= t) {
-          a = buf[i - 1];
-          b = buf[i];
-          break;
-        }
-      }
-      if (t >= b.t) {
-        // Nothing newer yet: carry on a little in the same direction, then wait.
-        const prev = buf.length > 1 ? buf[buf.length - 2] : b;
-        const span = b.t - prev.t;
-        const ahead = Math.min(t - b.t, 0.1);
-        const k = span > 0 ? ahead / span : 0;
-        obj.x = b.x + (b.x - prev.x) * k;
-        obj.y = b.y + (b.y - prev.y) * k;
-        obj.aim = b.aim;
-        return;
-      }
-      const k = b.t > a.t ? clamp((t - a.t) / (b.t - a.t), 0, 1) : 1;
-      obj.x = lerp(a.x, b.x, k);
-      obj.y = lerp(a.y, b.y, k);
-      obj.aim = a.aim + angleDiff(a.aim, b.aim) * k;
-    };
-    for (const ch of game.characters) {
-      if (ch === me && this.match.pred) continue;
-      place(ch, ch.netBuf);
+  // ---- Drawing everyone else ----
+
+  // How far behind the server to draw others: long enough that most updates arrive in time.
+  pickDelay() {
+    const late = this.match.late;
+    if (late.length < 8) return null;
+    const best = Math.max(...late.map(l => l.offset));
+    const lateness = late.map(l => best - l.offset).sort((a, b) => a - b);
+    const gaps = late.slice(1).map((l, i) => l.time - late[i].time).sort((a, b) => a - b);
+    const most = list => list[Math.floor((list.length - 1) * 0.9)];
+    return { best, delay: clamp(most(lateness) + most(gaps) + 0.012, NET.minDelay, NET.maxDelay) };
+  }
+
+  // The moment being drawn. It runs a touch faster or slower to stay the right distance behind the
+  // server, and never skips, so an uneven connection changes others' speed a little instead of
+  // making them jump.
+  runClock(dt) {
+    const m = this.match;
+    const pick = this.pickDelay();
+    const now = performance.now() / 1000;
+    if (pick) m.delay += clamp(pick.delay - m.delay, -dt * 0.03, dt * 0.25);
+    const target = pick ? now + pick.best - m.delay : m.lastTime - m.delay;
+    if (m.clock === null || Math.abs(target - m.clock) > 1) m.clock = target;
+    else m.clock += dt * (1 + clamp((target - m.clock) * 2, -0.15, 0.15));
+    // With nothing newer to go on, others carry on the way they were going for a moment, then wait.
+    m.clock = Math.min(m.clock, m.lastTime + 0.2);
+  }
+
+  // Where an object was at time `t`, from the updates about it.
+  sample(buf, t) {
+    if (!buf || !buf.length) return null;
+    const b = buf[buf.length - 1];
+    if (t >= b.t) {
+      const prev = buf.length > 1 ? buf[buf.length - 2] : b;
+      const span = b.t - prev.t;
+      const k = span > 0 ? (t - b.t) / span : 0;
+      return { x: b.x + (b.x - prev.x) * k, y: b.y + (b.y - prev.y) * k, z: b.z, aim: b.aim };
     }
-    if (game.boss) place(game.boss, game.boss.netBuf);
+    let i = buf.length - 1;
+    while (i > 0 && buf[i - 1].t > t) i--;
+    if (i === 0) return buf[0];
+    const from = buf[i - 1];
+    const to = buf[i];
+    const k = (t - from.t) / (to.t - from.t || 1);
+    // Teleports and respawns aren't walked.
+    if (Math.hypot(to.x - from.x, to.y - from.y) > 400) return from;
+    return { x: lerp(from.x, to.x, k), y: lerp(from.y, to.y, k), z: lerp(from.z || 0, to.z || 0, k), aim: from.aim + angleDiff(from.aim, to.aim) * k };
+  }
+
+  // Everyone and everything the server moves smoothly.
+  others() {
+    const game = this.game;
+    const list = game.characters.filter(ch => ch !== game.player || !this.match.pred);
+    if (game.boss) list.push(game.boss);
+    if (game.flight) list.push(game.flight);
+    return list.concat(game.grenades);
+  }
+
+  sampleAll(t) {
+    return new Map(this.others().map(o => [o, this.sample(o.netBuf, t)]));
+  }
+
+  // A late update can show that someone turned while we guessed they'd carry on. Slide them over
+  // instead of jumping.
+  keepSmooth(before) {
+    for (const [o, was] of before) {
+      const is = was && this.sample(o.netBuf, this.match.clock);
+      if (!is) continue;
+      const dx = was.x - is.x;
+      const dy = was.y - is.y;
+      if (Math.abs(dx) + Math.abs(dy) < 0.05) continue;
+      const slide = o.netSlide || (o.netSlide = { x: 0, y: 0 });
+      const far = Math.hypot(slide.x + dx, slide.y + dy) > 250;
+      slide.x = far ? 0 : slide.x + dx;
+      slide.y = far ? 0 : slide.y + dy;
+    }
+  }
+
+  interpolate(t, dt) {
+    const fade = Math.exp(-dt * 9);
+    for (const o of this.others()) {
+      const at = this.sample(o.netBuf, t);
+      if (!at) continue;
+      o.x = at.x;
+      o.y = at.y;
+      if (o.aim !== undefined) o.aim = at.aim;
+      if (o.z !== undefined && at.z !== undefined) o.z = at.z;
+      if (!o.netSlide) continue;
+      o.netSlide.x *= fade;
+      o.netSlide.y *= fade;
+      o.x += o.netSlide.x;
+      o.y += o.netSlide.y;
+    }
   }
 
   // Walking animation, lean and footsteps for everyone the browser doesn't move itself.
@@ -1023,9 +1225,66 @@ class OnlineClient {
       const ms = Math.round(m.ping);
       ctx.fillStyle = ms < 120 ? 'rgba(255, 255, 255, 0.75)' : ms < 250 ? '#ffd23f' : '#ff8a8a';
       ctx.textAlign = 'left';
-      ctx.fillText(`${ms} ms`, 16, 52);
+      ctx.fillText(this.showStats ? `${ms} ms` : `${ms} ms   (N: connection stats)`, 16, 52);
     }
     ctx.restore();
+    if (this.showStats) this.drawStats(ctx);
+  }
+
+  // The N key panel: frame rate and drawing time (this computer), then ping, how evenly updates
+  // arrive and how often you get pulled back (the connection), and a one-line verdict.
+  drawStats(ctx) {
+    const s = this.stats.summary(this.match.server ? this.match.server.goal : this.match.tickRate);
+    const r = Math.round;
+    const lines = [
+      ['This computer', null],
+      [`${r(s.fps)} FPS, slowest frame ${r(s.slowest)} ms`, s.fps < 40 || s.slowest > 150],
+      [`Drawing ${s.draw.toFixed(1)} ms, game ${s.update.toFixed(1)} ms per frame`, s.draw + s.update > 20],
+      ['Connection', null],
+      [`Ping ${r(s.ping)} ms (${r(s.pingLow)} to ${r(s.pingHigh)})`, s.pingHigh > 200],
+      [`Updates ${r(s.updatesPerSec)} of ${r(s.expectedPerSec)} a second`, s.updatesPerSec < s.expectedPerSec * 0.8],
+      [`Uneven by ${r(s.uneven)} ms, ${s.stalls} long gaps`, s.stalls > 0 || s.uneven > 25],
+      [`Others' moves guessed on ${r(s.starved * 100)}% of frames`, s.starved > 0.15],
+      [`Pulled back ${s.snaps} times (last 10 s)`, s.snaps > 3],
+      [`Download ${r(s.kbps)} KB/s, others drawn ${r(this.match.delay * 1000)} ms back`, false],
+    ];
+    const sv = this.match.server;
+    if (sv) {
+      lines.push(['Server', null],
+        [`${sv.rate} updates a second (aiming for ${sv.goal})`, sv.rate < sv.goal * 0.85],
+        [`${sv.tick} ms of work each, worst ${sv.worst}`, false],
+        [`Match running at ${r(sv.speed * 100)}% speed`, sv.speed < 0.93]);
+    }
+    let verdict;
+    if (s.fps < 40 && s.fps > 0) verdict = s.draw > 12 ? 'This computer is slow to draw. Try Graphics: Low in Settings.' : 'This computer is struggling. Close other tabs and apps.';
+    else if (sv && (sv.speed < 0.93 || sv.rate < sv.goal * 0.8)) verdict = 'The server is struggling to keep up. It is not you.';
+    else if (s.stalls > 0 || s.starved > 0.15 || s.updatesPerSec < s.expectedPerSec * 0.8) verdict = 'Updates arrive late or in bursts: the connection is the problem.';
+    else if (s.snaps > 3 || s.uneven > 25) verdict = 'The connection is uneven, so you get pulled back.';
+    else if (s.ping > 150) verdict = 'Smooth, but far from the server (high ping).';
+    else verdict = 'Looks healthy.';
+    const game = this.game;
+    ctx.save();
+    ctx.font = `800 12px ${FONT_BODY}`;
+    ctx.textBaseline = 'top';
+    ctx.textAlign = 'left';
+    const lineH = 17;
+    const w = Math.max(300, ctx.measureText(verdict).width + 24);
+    const h = lines.length * lineH + 40;
+    const x = 12;
+    const y = 72;
+    ctx.fillStyle = 'rgba(31, 29, 43, 0.85)';
+    roundRectPath(ctx, x, y, w, h, 10);
+    ctx.fill();
+    lines.forEach(([text, bad], i) => {
+      ctx.font = bad === null ? `900 11px ${FONT_BODY}` : `800 12px ${FONT_BODY}`;
+      ctx.fillStyle = bad === null ? '#b9aee0' : bad ? '#ff8a8a' : '#ffffff';
+      ctx.fillText(bad === null ? text.toUpperCase() : text, x + 12, y + 10 + i * lineH);
+    });
+    ctx.font = `900 12px ${FONT_BODY}`;
+    ctx.fillStyle = '#ffd23f';
+    ctx.fillText(verdict, x + 12, y + 14 + lines.length * lineH);
+    ctx.restore();
+    void game;
   }
 
   command(cmd) {

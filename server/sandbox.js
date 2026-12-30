@@ -10,8 +10,8 @@ const path = require('path');
 
 const GAME_DIR = path.join(__dirname, '..');
 
-// The browser's side of online play and the dev panel: the server doesn't need them.
-const BROWSER_ONLY = new Set(['js/online.js', 'js/devPanel.js']);
+// The browser's side of online play, the dev panel and the graphics layer: the server doesn't need them.
+const BROWSER_ONLY = new Set(['js/online.js', 'js/devPanel.js', 'js/graphics.js', 'js/characterFx.js', 'js/recordedSounds.js']);
 
 // The scripts in the order index.html loads them.
 function scriptList() {

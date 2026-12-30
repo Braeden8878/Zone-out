@@ -962,8 +962,50 @@ function modelIdOf(item) {
   return null;
 }
 
-// Fits a model inside a size x size box centred on the current origin, tilted like a pickup.
+// Icons (hotbar, ground items, loot) are drawn once into a small picture and reused, since the
+// models are many shapes each, with soft glows on Epic and up. Models that move by themselves
+// (Mythic overlays, spinning or blinking parts) are always drawn live.
+const iconSprites = new Map();
+const animatedModels = new Map();
+
+function modelAnimates(id, tier) {
+  if (tier === MYTHIC) return true;
+  if (!animatedModels.has(id)) {
+    const fn = WEAPON_MODELS[id];
+    animatedModels.set(id, !fn || /performance\.now|mythicPulse/.test(String(fn)));
+  }
+  return animatedModels.get(id);
+}
+
 function drawModelIcon(ctx, item, size) {
+  const id = modelIdOf(item);
+  const tier = item.tier || 0;
+  if (!ctx.getTransform || !MODEL_INFO[id] || modelAnimates(id, tier)) return drawModelIconLive(ctx, item, size);
+  // Match the picture's pixels to how big it really ends up on screen.
+  const m = ctx.getTransform();
+  const scale = Math.min(4, Math.max(0.25, Math.round(Math.hypot(m.a, m.b) * 4) / 4));
+  // Sizes are rounded so icons growing in (pickups popping up) reuse a few pictures.
+  const step = Math.max(1, Math.round(size));
+  const key = `${id}|${tier}|${item.kind}|${step}|${scale}`;
+  let sprite = iconSprites.get(key);
+  if (!sprite) {
+    if (iconSprites.size > 400) iconSprites.clear();
+    const box = step * 1.6;
+    const px = Math.max(1, Math.ceil(box * scale));
+    sprite = document.createElement('canvas');
+    sprite.width = sprite.height = px;
+    const g = sprite.getContext('2d');
+    g.setTransform(scale, 0, 0, scale, px / 2, px / 2);
+    g.lineJoin = 'round';
+    drawModelIconLive(g, item, step);
+    iconSprites.set(key, sprite);
+  }
+  const box = size * 1.6;
+  ctx.drawImage(sprite, -box / 2, -box / 2, box, box);
+}
+
+// Fits a model inside a size x size box centred on the current origin, tilted like a pickup.
+function drawModelIconLive(ctx, item, size) {
   const id = modelIdOf(item);
   const [x0, y0, x1, y1] = MODEL_INFO[id].bounds;
   const tilt = item.kind === 'throwable' ? 0 : -0.35;

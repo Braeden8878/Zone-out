@@ -34,6 +34,7 @@
     <div class="spectate-bar" id="spectate-bar" hidden>
       <button class="btn btn-secondary btn-small" data-action="spectate-results">Results</button>
       <button class="btn btn-play btn-small" data-action="spectate-again">Play Again</button>
+      <button class="btn btn-danger btn-small" id="spectate-end" data-action="mp-end-match" hidden>End Match</button>
     </div>
     <section class="screen lobby-screen" data-screen="menu">
       <header class="topbar">
@@ -257,6 +258,8 @@
                 <p>You and 30 bots fly across a random map. Press Space to jump out, glide down with WASD (hold Shift to dive and land sooner) and land wherever you like. Everyone lands with just a melee weapon, so grab a gun fast, open chests and be the last one alive.</p>
                 <h3>Solo, Duos and Squads</h3>
                 <p>Pick a mode on the main menu. In Duos you team up with one bot against 15 other pairs; in Squads with three bots against 7 other squads. Your teammates jump with you, stay near you, loot close by, fight alongside you and call out enemies with pings. Teammates show with a green ring, on the minimap and in the panel under it with their health and shields. In a team, dropping to 0 health knocks you down instead: you can only crawl, and you bleed out in 25 seconds unless a teammate holds E next to you for 4 seconds to revive you. While someone is reviving you, the bleed out pauses completely (a green ring and "Being revived" show over you), and it picks up again only if they stop. You can revive them the same way. A team is out when nobody on it is left standing. Press Q or the middle mouse button to ping a spot, an item or an enemy (melee moves to V).</p>
+                <p><strong>Reboots:</strong> an eliminated teammate drops a reboot card. Walk over it to pick it up, then hold E at a Reboot Station (green on the map) for 6 seconds to bring them back with full health and just their melee weapon. Stations recharge for 40 seconds after each reboot and shut down for good at the fourth storm circle. Your bot teammates reboot you too.</p>
+                <p><strong>End Match (online):</strong> once every human player is out, the host can end the match for everyone instead of waiting for the bots.</p>
                 <h3>Characters</h3>
                 <p>Pick one of twelve characters in the lobby. The six starters each have their own look, one strength and one small weakness (about 10 to 20 percent). Scout and Tank are free; the rest need a minimum player level and are then unlocked once with coins in the Shop. The six premium characters (Ghost, Trapper, Demolitionist, Survivor, Jumper and Commander) need higher levels and cost more, but are stronger: each has a special ability, a small bonus stat and a smaller weakness or none. Characters you haven't reached the level for show as dark silhouettes with a bar toward that level; ones you can buy glow gold. Skins and every cosmetic work on all of them, and in Duos and Squads the team panel shows each teammate's character.</p>
                 <p><strong>Fair Traits:</strong> turn it on from the main menu (or, online, the host turns it on in the lobby) and every character keeps its look but plays the same: no traits, abilities or bonuses.</p>
@@ -299,6 +302,7 @@
                   <dt>Space</dt><dd>Jump out of the flight</dd>
                   <dt>Shift</dt><dd>Hold while gliding to dive: fall about 2.5x faster with less steering. The glider opens by itself near the ground</dd>
                   <dt>M</dt><dd>Full map</dd>
+                  <dt>N</dt><dd>Connection stats (online)</dd>
                   <dt>B</dt><dd>Emote</dd>
                   <dt>Esc</dt><dd>Pause</dd>
                 </dl>
@@ -365,10 +369,21 @@
               <span>Quality</span>
               <div class="segmented quality-toggle">
                 <button class="seg" data-action="quality" data-value="low">Low</button>
+                <button class="seg" data-action="quality" data-value="auto">Auto</button>
                 <button class="seg" data-action="quality" data-value="high">High</button>
               </div>
             </div>
-            <p class="setting-note">Low turns off lighting, glows, footprints and extra smoke for older computers.</p>
+            <p class="setting-note">Auto lowers detail and drawing resolution by itself when the game runs slowly, and raises them again when there is room. Low turns off lighting, glows, footprints and extra smoke, and draws at standard resolution. <span id="quality-now"></span></p>
+            <span class="field-label">Effects</span>
+            <p class="setting-note gfx-note" id="gfx-note"></p>
+            <div class="gfx-grid">
+              <label class="setting checkbox"><span>Detailed ground</span><input type="checkbox" data-gfx="gfxTerrain"><span class="toggle"></span></label>
+              <label class="setting checkbox"><span>Lighting</span><input type="checkbox" data-gfx="gfxLighting"><span class="toggle"></span></label>
+              <label class="setting checkbox"><span>Soft shadows</span><input type="checkbox" data-gfx="gfxShadows"><span class="toggle"></span></label>
+              <label class="setting checkbox"><span>Moving water</span><input type="checkbox" data-gfx="gfxWater"><span class="toggle"></span></label>
+              <label class="setting checkbox"><span>Weather and fog</span><input type="checkbox" data-gfx="gfxAtmosphere"><span class="toggle"></span></label>
+              <label class="setting checkbox"><span>Color and bloom</span><input type="checkbox" data-gfx="gfxPost"><span class="toggle"></span></label>
+            </div>
             <label class="setting checkbox">
               <span>Show FPS</span>
               <input type="checkbox" id="show-fps">
@@ -557,6 +572,7 @@
 
     <section class="screen" data-screen="end">
       <div class="card end-card">
+        <canvas id="end-character" class="end-character"></canvas>
         <h1 id="end-title">Zoned Out</h1>
         <p id="end-sub"></p>
         <p id="end-unlocks" class="end-unlocks" hidden></p>
@@ -606,6 +622,8 @@
   <script src="js/input.js"></script>
   <script src="js/camera.js"></script>
   <script src="js/audio.js"></script>
+  <script src="js/audioStudio.js"></script>
+  <script src="js/recordedSounds.js"></script>
   <script src="js/particles.js"></script>
   <script src="js/weaponModels.js"></script>
   <script src="js/map.js"></script>
@@ -629,11 +647,14 @@
   <script src="js/matchEvents.js"></script>
   <script src="js/mythics.js"></script>
   <script src="js/squads.js"></script>
+  <script src="js/reboot.js"></script>
   <script src="js/boss.js"></script>
   <script src="js/dev.js"></script>
   <script src="js/netcode.js"></script>
   <script src="js/online.js"></script>
   <script src="js/devPanel.js"></script>
+  <script src="js/graphics.js"></script>
+  <script src="js/characterFx.js"></script>
   <script src="js/game.js"></script>
 </body>
 </html>
