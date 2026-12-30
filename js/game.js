@@ -22,7 +22,7 @@ const LOW_LEVEL = 3;
 const AUTO_GRAPHICS = { window: 2, slowFps: 45, fastFps: 57, goodWindows: 4, retryAfter: 90, hitch: 250 };
 
 const DEFAULT_SETTINGS = {
-  volume: 0.7, sfxVolume: 1, musicVolume: 0.6, uiVolume: 0.8, quality: 'auto', autoLevel: 0, qualityChosen: false,
+  volume: 0.7, sfxVolume: 1, musicVolume: 0.6, ambientVolume: 0.25, uiVolume: 0.8, quality: 'auto', autoLevel: 0, qualityChosen: false,
   // One switch per effect in graphics.js.
   gfxTerrain: true, gfxLighting: true, gfxShadows: true, gfxWater: true, gfxAtmosphere: true, gfxPost: true,
   showFps: false, difficulty: 'normal', mode: 'solo', boss: false, fairTraits: false, skin: 'sunny',
@@ -103,6 +103,7 @@ class Game {
     Sound.setBusVolume('master', s.volume);
     Sound.setBusVolume('sfx', s.sfxVolume);
     Sound.setBusVolume('music', s.musicVolume);
+    Sound.setBusVolume('ambient', s.ambientVolume);
     Sound.setBusVolume('ui', s.uiVolume);
   }
 
@@ -291,6 +292,7 @@ class Game {
       } else {
         ch.botType = types[i % types.length];
         ch.brain = createBrain(ch.botType, this.difficulty);
+        ch.inventory.carry = ch.botType;
         setCharacter(ch, botCharacter(ch.botType), this.fairTraits());
         const looks = randomBotLooks(ch.botType, color);
         ch.color = looks.color;
@@ -1086,7 +1088,7 @@ function eliminate(world, target, attacker, source) {
   }
   // Bots sometimes celebrate a knockout.
   if (killer && killer.brain && chance(0.3)) killer.startEmote(pick(['wave', 'gg', 'laugh', 'dance']), world.time);
-  spawnLootBox(world, target);
+  spawnLootBox(world, target, killer);
   world.effects.burst(target.x, target.y, { count: 26, speed: [100, 380], life: [0.4, 0.9], size: [4, 9], colors: [target.color, '#ffffff', '#ffd23f'], pop: 260 });
   world.effects.ring(target.x, target.y, 90, '#ffffff', 0.45);
 

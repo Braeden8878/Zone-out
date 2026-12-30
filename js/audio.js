@@ -3,7 +3,7 @@
 // a low thump, a filtered tail, metal rings and clicks) and rendered once into a buffer with an
 // OfflineAudioContext, usually in a few variations. Playing a sound is then just a buffer through
 // a pooled voice strip (gain, stereo pan and a low-pass filter for distance), so dozens of sounds
-// at once stay cheap. Everything meets in four buses (effects, music, UI and master) with a
+// at once stay cheap. Everything meets in five buses (effects, music, background, UI and master) with a
 // compressor on the master output.
 
 const AUDIO_RATE = 44100;
@@ -1082,7 +1082,7 @@ const Sound = {
   ctx: null,
   master: null,
   buses: {},
-  volumes: { master: 0.7, sfx: 1, music: 0.6, ui: 0.8 },
+  volumes: { master: 0.7, sfx: 1, music: 0.6, ambient: 0.25, ui: 0.8 },
   buffers: {},
   // Loudness of the sounds that are playing from recordings.
   recorded: {},
@@ -1126,7 +1126,7 @@ const Sound = {
       this.output = ctx.createGain();
       this.output.gain.value = 0.9;
       this.master.connect(comp).connect(this.boost).connect(limiter).connect(this.output).connect(ctx.destination);
-      for (const bus of ['sfx', 'music', 'ui']) {
+      for (const bus of ['sfx', 'music', 'ambient', 'ui']) {
         const g = ctx.createGain();
         g.gain.value = this.volumes[bus];
         g.connect(this.master);
@@ -1540,18 +1540,19 @@ const AudioDirector = {
     if (alive <= ENDGAME_MUSIC) Sound.setLoop('music', 'music_endgame', paused ? 0.15 : 0.38, { smooth: 1.4 }, 'music');
     else Sound.setLoop('music', 'music_menu', menuish && !sting ? 0.45 : 0, { smooth: 0.6 }, 'music');
     const theme = game.theme;
+    // The background loops (map, storm, wind and vehicle) share the Background volume slider.
     const ambName = theme ? `amb_${game.map.themeId || theme.id}` : null;
-    if (ambName && SOUND_DEFS[ambName]) Sound.setLoop('ambience', ambName, SOUND_DEFS[ambName].gain * (game.demo ? 0.5 : 1) * (paused ? 0.4 : 1), { smooth: 0.8 });
+    if (ambName && SOUND_DEFS[ambName]) Sound.setLoop('ambience', ambName, SOUND_DEFS[ambName].gain, { smooth: 0.8 }, 'ambient');
     const f = game.focus;
     const live = !game.demo && !paused && game.state !== 'ended' && f && f.alive;
     const outside = live && f.isGrounded() && game.zone && !game.zone.isInside(f.x, f.y);
-    Sound.setLoop('storm', 'loop_storm', outside ? 0.75 : 0, { smooth: 0.35 });
+    Sound.setLoop('storm', 'loop_storm', outside ? 0.75 : 0, { smooth: 0.35 }, 'ambient');
     const gliding = live && f.dropState === 'glide';
     const diving = gliding && f.diving;
-    Sound.setLoop('wind', 'loop_wind', gliding ? (diving ? 0.85 : 0.32) : 0, { cutoff: diving ? 5000 : 1400, rate: diving ? 1.25 : 1, smooth: 0.2 });
+    Sound.setLoop('wind', 'loop_wind', gliding ? (diving ? 0.85 : 0.32) : 0, { cutoff: diving ? 5000 : 1400, rate: diving ? 1.25 : 1, smooth: 0.2 }, 'ambient');
     const onBoard = live && f.dropState === 'bus';
     const vehicle = theme && VEHICLE_LOOPS[theme.vehicle];
-    if (vehicle) Sound.setLoop('vehicle', vehicle, onBoard ? 0.45 : 0, { smooth: 0.5 });
+    if (vehicle) Sound.setLoop('vehicle', vehicle, onBoard ? 0.45 : 0, { smooth: 0.5 }, 'ambient');
     const gun = live && f.isGrounded() ? f.heldStats() : null;
     const spin = gun && gun.spinUp ? f.spin : 0;
     Sound.setLoop('minigun', 'loop_minigun', spin * 0.3, { rate: 0.55 + spin * 0.6, smooth: 0.05 });

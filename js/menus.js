@@ -1241,7 +1241,7 @@ class Menus {
       slider.addEventListener('change', () => {
         Sound.unlock();
         if (bus === 'ui') Sound.play('click');
-        else if (bus !== 'music') Sound.play('pickup');
+        else if (bus !== 'music' && bus !== 'ambient') Sound.play('pickup');
       });
     });
     fps.checked = settings.showFps;

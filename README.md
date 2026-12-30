@@ -379,6 +379,8 @@ When the server starts, it prints whether online dev controls are on.
 
 Bots jump out at different moments and each one heads for its own landing spot, spread over the whole map with no two too close. For their first 75 seconds on the ground they loot around where they landed and only notice players who come close, so early fights are rare.
 
+**Bots share the loot.** A bot carries less than you: 3 guns (Looters 4), half the ammo, only for guns it holds, and a small stack of each heal (`BOT_CARRY`). It needs a moment after every item, chest and loot box, so it can't hoover up a pile at once. Bots leave anything you are closer to within 450 px, and what spills from a chest you open or drops from someone you knock out is yours alone for 12 seconds (`BOT_LOOTING`). Teammates keep the same distance rule at 260 px. Supply drops and hot zone chests are still for anyone to fight over.
+
 ## Match length and pacing
 
 A match lasts about 5 to 6 minutes. In bots-only test matches across all eight maps, matches lasted 5:16 to 5:36.
@@ -820,7 +822,8 @@ All settings are saved in `localStorage` (`zoneOut.settings`) as you change them
 | Setting | What it does |
 | --- | --- |
 | Master volume | Everything |
-| Effects volume | Guns, explosions, footsteps, impacts, pickups, ambience, wind and vehicles |
+| Effects volume | Guns, explosions, footsteps, impacts and pickups |
+| Background volume | Map background, storm, gliding wind and drop vehicles. Starts at 25% |
 | Music volume | The menu music |
 | UI volume | Button clicks and hovers, level-ups, coins and challenge chimes |
 | Graphics quality | **High** adds soft lighting, glows (muzzle flashes, lava, explosions, Mythic and Legendary loot), per-map colour grading, footprints in snow and sand, longer-lasting smoke and shell casings. **Low** turns those off and draws at standard resolution (not the extra-sharp resolution of high-DPI screens). **Auto** (the default) watches the frame rate: when the game averages under 45 frames a second it steps down (first to standard resolution, then no post effects, then fewer effects, then 80% and 65% resolution), and after about 8 seconds at 57 or more it tries one step back up. It remembers the level for next time, and Settings shows which one it is on. The vignette, tracers, sparks and all gameplay stay the same at every level. Weapon and item icons are drawn once and reused, which helps weak graphics chips most |
@@ -862,7 +865,7 @@ The scripts load in order from `index.html` and share globals. There are no modu
 | `util.js` | Math helpers, a seeded random generator, collision helpers, a spatial grid and drawing helpers |
 | `input.js` | Keyboard and mouse state, including "pressed this frame" checks |
 | `camera.js` | Smooth follow camera with a slight lead toward the mouse, eased zoom (sniper, flight, glide), smooth screen shake and recoil kick |
-| `audio.js` | The audio manager: layered synthesis recipes for every sound, offline rendering, the voice pool, effects/music/UI buses with a compressor and limiter, spatial falloff, panning and distance muffling, reload cues, and the director that runs ambience, music, storm, wind and vehicle loops |
+| `audio.js` | The audio manager: layered synthesis recipes for every sound, offline rendering, the voice pool, effects/music/background/UI buses with a compressor and limiter, spatial falloff, panning and distance muffling, reload cues, and the director that runs ambience, music, storm, wind and vehicle loops |
 | `particles.js` | Particles, flickering muzzle flashes, fading tracers, surface-matched impact sparks and dust, bouncing shell casings, lingering explosion smoke, footprints, soft lights, death animations, melee slashes, shock rings, damage numbers and the ambient effects (snow, ash, petals, dust) |
 | `weaponModels.js` | One drawing function per weapon, melee weapon and grenade, plus their animations, muzzle and hand positions and icon fitting |
 | `map.js` | Seeded map generation (locations, roads, buildings with doors and windows, forests, props, water and lava, the dock, lighthouse, subway and cars, and the walled high loot compounds with their keeps, gates and loot), the reachability flood fill, drawing (including door leaves, roof door markers and window silhouettes), collision and line-of-sight checks and breakable obstacles |

@@ -56,6 +56,8 @@ const NET_SKIP_FIELDS = {
     // Dev cheats are nobody else's business, and the browser keeps its own hotbar animation.
     'devGod', 'devAmmo', 'devSpeed', 'netSlot', 'slotChangeTime', 'netFar', 'netTurn', 'netMoved']),
   bullets: new Set(['hitSet']),
+  items: new Set(['claim']),
+  lootBoxes: new Set(['claim']),
 };
 
 // Shots your own browser shows the moment you fire (see predictShot in online.js): plain bullets

@@ -194,6 +194,7 @@ function rebootCharacter(world, ch, x, y) {
   ch.inventory = new Inventory(old.melee ? old.melee.meleeId : world.theme.melee);
   if (old.melee) ch.inventory.melee = old.melee;
   ch.inventory.throwCap = old.throwCap || 0;
+  ch.inventory.carry = old.carry;
   Object.assign(ch, {
     x, y, alive: true, health: REBOOT.health, shield: 0,
     downed: null, revive: null, selfRevive: null, healing: null, opening: null,

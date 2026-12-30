@@ -136,6 +136,7 @@ function createServerMatch(opts) {
       const ch = new Character(makeUsername(taken), 0, 0, color, false, this.theme.melee);
       ch.botType = types[i % types.length];
       ch.brain = createBrain(ch.botType, this.difficulty);
+      ch.inventory.carry = ch.botType;
       setCharacter(ch, botCharacter(ch.botType), this.fairTraits());
       const looks = randomBotLooks(ch.botType, color);
       ch.color = looks.color;

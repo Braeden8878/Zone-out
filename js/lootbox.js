@@ -1,7 +1,7 @@
 // Loot boxes: everything an eliminated player carried, packed into one themed box.
 // The player opens it with E to get the loot panel (menus.js); bots help themselves.
 
-function spawnLootBox(world, ch) {
+function spawnLootBox(world, ch, killer = null) {
   const inv = ch.inventory;
   const items = [];
   for (let i = 0; i < SLOT_COUNT; i++) {
@@ -25,7 +25,7 @@ function spawnLootBox(world, ch) {
   }
   if (!items.length) return null;
   const p = nearestWalkable(world.map, ch.x, ch.y);
-  const box = { x: p.x, y: p.y, items, owner: ch.name, style: world.theme.lootBox, phase: rand(0, TAU), born: world.time + 0.42, visited: new Set() };
+  const box = { x: p.x, y: p.y, items, owner: ch.name, style: world.theme.lootBox, phase: rand(0, TAU), born: world.time + 0.42, visited: new Set(), claim: claimFor(world, killer) };
   world.lootBoxes.push(box);
   return box;
 }
@@ -57,7 +57,7 @@ function slotPower(inv, item) {
 
 function weakestSlot(inv) {
   let worst = 0;
-  for (let i = 1; i < SLOT_COUNT; i++) {
+  for (let i = 1; i < inv.gunSlots(); i++) {
     if (slotPower(inv, inv.weapons[i]) < slotPower(inv, inv.weapons[worst])) worst = i;
   }
   return worst;
@@ -102,7 +102,7 @@ function takeMatchingAmmo(world, ch, box) {
   const inv = ch.inventory;
   const used = new Set(inv.weapons.filter(Boolean).map(w => WEAPONS[w.weaponId].ammo));
   for (const item of [...box.items]) {
-    if (item.kind === 'ammo' && used.has(item.ammoType) && inv.ammo[item.ammoType] < AMMO_TYPES[item.ammoType].max) {
+    if (item.kind === 'ammo' && used.has(item.ammoType) && inv.ammo[item.ammoType] < inv.ammoMax(item.ammoType)) {
       takeFromBox(world, ch, box, item);
     }
   }
@@ -223,7 +223,7 @@ function runPlayerCommand(world, player, cmd) {
 }
 
 // Bots grab what suits their personality: rushers love close-range guns, campers long-range ones,
-// looters take every heal they can carry.
+// looters have room for more of everything (BOT_CARRY).
 function botLootBox(world, bot, box) {
   const inv = bot.inventory;
   const favorites = bot.brain.type.favorites;
@@ -237,12 +237,12 @@ function botLootBox(world, bot, box) {
       continue;
     }
     let worst = 0;
-    inv.weapons.forEach((w, i) => { if (score(w) < score(inv.weapons[worst])) worst = i; });
+    inv.weapons.forEach((w, i) => { if (i < inv.gunSlots() && score(w) < score(inv.weapons[worst])) worst = i; });
     if (score(item) > score(inv.weapons[worst]) + 2) takeFromBox(world, bot, box, item, worst);
   }
   for (const item of [...box.items]) {
     if (item.kind === 'throwable' && itemValue(bot, item) > 0) takeFromBox(world, bot, box, item);
-    if (item.kind === 'consumable' && (bot.brain.typeId === 'looter' || itemValue(bot, item) > 0)) takeFromBox(world, bot, box, item);
+    if (item.kind === 'consumable' && itemValue(bot, item) > 0) takeFromBox(world, bot, box, item);
     if (item.kind === 'revive' && itemValue(bot, item) > 0) takeFromBox(world, bot, box, item);
   }
   takeMatchingAmmo(world, bot, box);

@@ -186,12 +186,18 @@ function rollUltimateLoot() {
 
 // ---- Ground items ----
 
-function spawnGroundItem(world, item, x, y, spill) {
+// `claim` (optional) keeps bots off it for a while: see claimFor.
+function spawnGroundItem(world, item, x, y, spill, claim = null) {
   // The dev-only Minigun Sniper never touches the ground: dropped, it's gone.
   if (isSecretItem(item)) return;
   const angle = rand(0, TAU);
   const speed = spill ? rand(120, 260) : 0;
-  world.items.push({ item, x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, phase: rand(0, TAU), taken: false, born: world.time });
+  world.items.push({ item, x, y, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, phase: rand(0, TAU), taken: false, born: world.time, claim });
+}
+
+// Loot a real player opened or won is theirs for a few seconds before bots may take it.
+function claimFor(world, ch) {
+  return ch && ch.isPlayer ? { by: ch, until: world.time + BOT_LOOTING.claim } : null;
 }
 
 function updateGroundItems(world, dt) {
@@ -215,6 +221,8 @@ function updateGroundItems(world, dt) {
     for (const gi of world.itemBuckets.query(ch.x, ch.y, range)) {
       if (gi.taken || gi.item.kind !== 'ammo') continue;
       if (distSq(ch.x, ch.y, gi.x, gi.y) > range * range) continue;
+      // Bots only take ammo their guns use, and leave a player's fresh loot alone.
+      if (ch.brain && (!ch.inventory.usesAmmo(gi.item.ammoType) || playerWants(world, ch, gi))) continue;
       const before = gi.item.amount;
       const left = ch.inventory.addAmmo(gi.item.ammoType, gi.item.amount);
       if (left < before && ch.isPlayer) {
@@ -252,12 +260,12 @@ function pickUpGroundItem(world, ch, gi, replaceIndex = ch.inventory.active) {
 
 // ---- Chests ----
 
-function openChest(world, chest) {
+function openChest(world, chest, opener = null) {
   if (chest.opened) return;
   chest.opened = true;
   let loot = chest.ultimate ? rollUltimateLoot() : chest.supply ? rollSupplyLoot() : rollChestLoot(chest.tier);
   if (hasModifier(world, 'doubleLoot') && !chest.ultimate) loot = loot.concat(chest.supply ? rollSupplyLoot() : rollChestLoot(chest.tier));
-  for (const item of loot) spawnGroundItem(world, item, chest.x, chest.y, true);
+  for (const item of loot) spawnGroundItem(world, item, chest.x, chest.y, true, claimFor(world, opener));
   world.effects.sparkle(chest.x, chest.y, ['#ffd23f', '#fff1b8', '#ffffff'], chest.supply ? 30 : 18);
   world.effects.ring(chest.x, chest.y, chest.supply ? 110 : 60, '#ffd23f', 0.4);
   Sound.chest(chest);

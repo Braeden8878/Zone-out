@@ -11,6 +11,8 @@ class Inventory {
     this.throwable = null;
     // Extra throwables that fit on top of each kind's stackMax (the Demolitionist's).
     this.throwCap = 0;
+    // Bots carry less than players: a key of BOT_CARRY, or null for the full limits.
+    this.carry = null;
     this.active = MELEE_SLOT;
     this.ammo = {};
     this.consumables = {};
@@ -34,13 +36,30 @@ class Inventory {
     return this.weapons.some(w => w && this.hasAmmoFor(w));
   }
 
+  gunSlots() {
+    return this.carry ? BOT_CARRY[this.carry].guns : SLOT_COUNT;
+  }
+
+  ammoMax(type) {
+    return this.carry ? Math.ceil(AMMO_TYPES[type].max * BOT_CARRY[this.carry].ammo) : AMMO_TYPES[type].max;
+  }
+
+  healMax(id) {
+    return this.carry ? BOT_CARRY[this.carry].heals[id] : CONSUMABLES[id].stackMax;
+  }
+
+  usesAmmo(type) {
+    return this.weapons.some(w => w && WEAPONS[w.weaponId].ammo === type);
+  }
+
   freeSlot() {
-    return this.weapons.indexOf(null);
+    const free = this.weapons.indexOf(null);
+    return free < this.gunSlots() ? free : -1;
   }
 
   // Returns how much could not fit.
   addAmmo(type, amount) {
-    const room = AMMO_TYPES[type].max - this.ammo[type];
+    const room = this.ammoMax(type) - this.ammo[type];
     const taken = Math.max(0, Math.min(room, amount));
     this.ammo[type] += taken;
     return amount - taken;
@@ -61,7 +80,7 @@ class Inventory {
       return { taken: true, amount: 1 };
     }
     if (item.kind === 'consumable') {
-      const room = CONSUMABLES[item.id].stackMax - this.consumables[item.id];
+      const room = this.healMax(item.id) - this.consumables[item.id];
       const amount = Math.min(room, item.amount);
       if (amount <= 0) return { taken: false };
       this.consumables[item.id] += amount;
@@ -74,6 +93,8 @@ class Inventory {
       if (!this.current()) this.active = free;
       return { taken: true, amount: 1 };
     }
+    // With the melee weapon out there is no held gun to swap, so the weakest one goes.
+    if (replaceIndex === MELEE_SLOT) replaceIndex = weakestSlot(this);
     const dropped = this.weapons[replaceIndex];
     this.weapons[replaceIndex] = item;
     return { taken: true, amount: 1, dropped };

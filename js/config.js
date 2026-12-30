@@ -527,6 +527,19 @@ const ZONE_PHASES = [
   { wait: 12, shrink: 16, radius: 0.025, dps: 12 },
 ];
 
+// What a bot can carry. Less than you: `guns` of the 5 gun slots, this many of each heal, and
+// `ammo` as a share of each type's normal maximum (only for guns it holds).
+const BOT_CARRY = {
+  rusher: { guns: 3, ammo: 0.5, heals: { bandage: 5, medkit: 1, shieldSmall: 3, shieldBig: 1 } },
+  looter: { guns: 4, ammo: 0.5, heals: { bandage: 10, medkit: 2, shieldSmall: 6, shieldBig: 2 } },
+  camper: { guns: 3, ammo: 0.5, heals: { bandage: 5, medkit: 1, shieldSmall: 3, shieldBig: 1 } },
+};
+// How bots share loot with real players. They leave anything a player is closer to than they are,
+// within `space` px of the player (`teamSpace` for bots on that player's team). What spills from a
+// chest a player opens, and the box of someone they knock out, is theirs for `claim` seconds.
+// The pauses are how long a bot needs after each item, chest and loot box.
+const BOT_LOOTING = { space: 450, teamSpace: 260, claim: 12, itemPause: [0.6, 1.1], chestPause: [0.9, 1.4], boxPause: [1.5, 2.5] };
+
 const BOT_TYPES = {
   rusher: {
     name: 'Rusher', color: '#e5383b', favorites: ['shotgun', 'doubleBarrel', 'smg', 'minigun', 'stormCaller'], lootRange: 650, sightBonus: 1, huntRange: 1700, fleeBelowGear: 0,

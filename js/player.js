@@ -422,7 +422,7 @@ class Character {
     if (o.time >= openTimeOf(this)) {
       this.opening = null;
       if (this.isPlayer) world.trackChest('ultimate');
-      openChest(world, o.chest);
+      openChest(world, o.chest, this);
     }
   }
 
@@ -522,7 +522,7 @@ function interact(world, ch) {
   if (found.type === 'chest' && found.target.ultimate) ch.startOpening(world, found.target);
   else if (found.type === 'chest') {
     if (ch.isPlayer) world.trackChest(found.target.supply ? 'supply' : found.target.tier);
-    openChest(world, found.target);
+    openChest(world, found.target, ch);
   }
   else if (found.type === 'lootbox') world.menus.openLoot(found.target);
   else if (found.type === 'door') toggleDoor(world, found.target, ch);

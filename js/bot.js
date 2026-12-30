@@ -83,6 +83,8 @@ function createBrain(typeId, difficultyId) {
     reaction: 0,
     goalPoint: null,
     lootTarget: null,
+    // Bots need a moment after each thing they pick up or open.
+    lootReady: 0,
     zoneVersion: -1,
     zonePoint: null,
     campSpot: null,
@@ -427,6 +429,16 @@ function homeArea(world, bot, brain) {
   return brain.landing && world.time - bot.landedTime < CONFIG.lootGracePeriod ? brain.landing : null;
 }
 
+// Whether loot belongs to a real player right now: they opened or won it, or they are nearer to it
+// than this bot (see BOT_LOOTING).
+function playerWants(world, bot, thing) {
+  if (thing.claim && world.time < thing.claim.until && thing.claim.by.alive && thing.claim.by !== bot) return true;
+  if (world.demo) return false;
+  const d = dist(bot.x, bot.y, thing.x, thing.y);
+  return world.characters.some(p => p.isPlayer && p.alive && !p.downed && p.isGrounded()
+    && dist(p.x, p.y, thing.x, thing.y) < Math.min(d, sameTeam(p, bot) ? BOT_LOOTING.teamSpace : BOT_LOOTING.space));
+}
+
 function findLootTarget(world, bot, brain) {
   const home = homeArea(world, bot, brain);
   const range = home ? Math.min(brain.type.lootRange, 600) : brain.type.lootRange;
@@ -441,6 +453,7 @@ function findLootTarget(world, bot, brain) {
     if (!squadLootAllowed(world, bot, target.x, target.y)) return;
     const score = d / value;
     if (score < bestScore) {
+      if (playerWants(world, bot, target)) return;
       bestScore = score;
       best = target;
     }
@@ -483,11 +496,10 @@ function itemValue(bot, item) {
     if (!t) return 2;
     return t.throwId === item.throwId && t.tier === item.tier && t.amount < inv.throwMax(t.throwId) ? 1.2 : 0;
   }
-  if (item.kind === 'consumable') return inv.consumables[item.id] < CONSUMABLES[item.id].stackMax ? 1.5 : 0;
+  if (item.kind === 'consumable') return inv.consumables[item.id] < inv.healMax(item.id) ? 1.5 : 0;
   if (item.kind === 'revive') return inv.selfRevives > 0 ? 0 : 4;
   if (item.kind === 'ammo') {
-    const uses = inv.weapons.some(w => w && WEAPONS[w.weaponId].ammo === item.ammoType);
-    return uses && inv.ammo[item.ammoType] < AMMO_TYPES[item.ammoType].max * 0.6 ? 1.2 : 0;
+    return inv.usesAmmo(item.ammoType) && inv.ammo[item.ammoType] < inv.ammoMax(item.ammoType) * 0.6 ? 1.2 : 0;
   }
   if (inv.freeSlot() >= 0) return 2.5 + item.tier * 0.5;
   const worst = worstWeaponIndex(bot);
@@ -706,7 +718,14 @@ function lootStep(world, bot, brain) {
     brain.thinkTimer = 0;
     return null;
   }
+  // A player got here first. (Supply drops and hot zone chests are for anyone to fight over.)
+  if (!(isChest && (goal.supply || goal.hot || goal.ultimate)) && playerWants(world, bot, goal)) {
+    brain.lootTarget = null;
+    return null;
+  }
   if (dist(bot.x, bot.y, goal.x, goal.y) > CONFIG.pickupRange * 0.8) return goal;
+  if (world.time < brain.lootReady) return null;
+  brain.lootReady = world.time + rand(...(isChest ? BOT_LOOTING.chestPause : isBox ? BOT_LOOTING.boxPause : BOT_LOOTING.itemPause));
   if (isChest && goal.ultimate) {
     bot.startOpening(world, goal);
     return null;
